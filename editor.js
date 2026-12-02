@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { Water } from "three/addons/objects/Water.js";
 import { Sky } from "three/addons/objects/Sky.js";
-import { VoxelTerrain } from "./marching_cubes.js?v=0.214";
-import { createAtlantisCapital } from "./atlantis_capital.js?v=0.214";
-import { WorldRealismSystem } from "./world_realism.js?v=0.214";
+import { VoxelTerrain } from "./marching_cubes.js?v=0.215";
+import { createAtlantisCapital } from "./atlantis_capital.js?v=0.215";
+import { WorldRealismSystem } from "./world_realism.js?v=0.215";
 
 // ==========================================
 // EDITOR GAMEPLAY STATE & GLOBALS
@@ -166,13 +166,14 @@ async function init() {
     camera.position.copy(playerPos);
     camera.rotation.order = "YXZ";
 
-    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, powerPreference: "high-performance" });
+    const isMobileEditor = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || ("ontouchstart" in window);
+    renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: !isMobileEditor, powerPreference: "high-performance" });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isMobileEditor ? Math.min(window.devicePixelRatio || 1, 1.0) : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = isMobileEditor ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
 
     // Ambient, Hemisphere and Directional Lighting matching Next-Gen Gameplay
     ambientLight = new THREE.AmbientLight(0xfff8ee, 0.55);
@@ -192,8 +193,8 @@ async function init() {
     scene.add(dirLight.target);
     dirLight.position.copy(dirLight.target.position).addScaledVector(sun, 420);
     dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 2048;
-    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.mapSize.width = isMobileEditor ? 512 : 1024;
+    dirLight.shadow.mapSize.height = isMobileEditor ? 512 : 1024;
     dirLight.shadow.camera.near = 50;
     dirLight.shadow.camera.far = 1400;
     dirLight.shadow.camera.left = -450;

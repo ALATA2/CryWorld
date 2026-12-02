@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { VoxelTerrain } from './marching_cubes.js?v=0.214';
-import { WaterSystem } from './water_system.js?v=0.214';
-import { createAtlantisCapital } from './atlantis_capital.js?v=0.214';
-import { WorldRealismSystem } from './world_realism.js?v=0.214';
+import { VoxelTerrain } from './marching_cubes.js?v=0.215';
+import { WaterSystem } from './water_system.js?v=0.215';
+import { createAtlantisCapital } from './atlantis_capital.js?v=0.215';
+import { WorldRealismSystem } from './world_realism.js?v=0.215';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ==========================================
@@ -158,12 +158,16 @@ async function init() {
 
     clock = new THREE.Clock();
 
-    // 2. Renderer Setup
-    renderer = new THREE.WebGLRenderer({ antialias: true, canvas: document.getElementById('game-canvas') });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Limit pixel ratio to 2 for performance
+    // 2. Renderer Setup (High-Performance Adaptive Mobile & Desktop Pipeline)
+    renderer = new THREE.WebGLRenderer({
+        antialias: !isMobile,
+        powerPreference: 'high-performance',
+        canvas: document.getElementById('game-canvas')
+    });
+    renderer.setPixelRatio(isMobile ? Math.min(window.devicePixelRatio || 1, 1.0) : Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = isMobile ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false; // Optimize: Do not update shadows every frame!
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15; // Bright, sun-drenched exposure
@@ -179,11 +183,11 @@ async function init() {
     // Warm golden-white tropical sunlight casting crisp shadows across Cleito's palms, trees & crags
     dirLight = new THREE.DirectionalLight(0xfff2d6, 2.40);
     dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 2048;
-    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.mapSize.width = isMobile ? 512 : 1024;
+    dirLight.shadow.mapSize.height = isMobile ? 512 : 1024;
     dirLight.shadow.camera.near = 25;
-    dirLight.shadow.camera.far = 750;
-    const d = 220;
+    dirLight.shadow.camera.far = isMobile ? 520 : 720;
+    const d = isMobile ? 120 : 185;
     dirLight.shadow.camera.left = -d;
     dirLight.shadow.camera.right = d;
     dirLight.shadow.camera.top = d;
@@ -194,7 +198,7 @@ async function init() {
     scene.add(dirLight);
 
     // 4. Sky and Sun Configuration (Photorealistic Tropical Sky with Volumetric Cumulus Clouds & Stars)
-    const skyGeo = new THREE.SphereGeometry(1, 48, 24);
+    const skyGeo = new THREE.SphereGeometry(1, isMobile ? 24 : 36, isMobile ? 14 : 20);
     const skyMat = new THREE.ShaderMaterial({
         uniforms: {
             topColor: { value: new THREE.Color(0x0b5ec9) }, // Deep azure zenith
@@ -202,7 +206,8 @@ async function init() {
             exponent: { value: 0.55 },
             sunDirection: { value: new THREE.Vector3() },
             starIntensity: { value: 0.0 },
-            uTime: { value: 0.0 }
+            uTime: { value: 0.0 },
+            uMobilePerf: { value: isMobile ? 1.0 : 0.0 }
         },
         vertexShader: `
             varying vec3 vWorldPosition;
@@ -221,6 +226,7 @@ async function init() {
             uniform vec3 sunDirection;
             uniform float starIntensity;
             uniform float uTime;
+            uniform float uMobilePerf;
 
             // Fast hashes & 2D/3D Value Noise for volumetric cumulus clouds and stars
             float hash21(vec2 p) {
@@ -244,10 +250,12 @@ async function init() {
                 float v = 0.0;
                 float amp = 0.5;
                 mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-                for (int i = 0; i < 5; i++) {
+                v += amp * noise2D(p); p = rot * p * 2.03 + vec2(13.7, 29.1); amp *= 0.5;
+                v += amp * noise2D(p); p = rot * p * 2.03 + vec2(13.7, 29.1); amp *= 0.5;
+                v += amp * noise2D(p);
+                if (uMobilePerf < 0.5) {
+                    p = rot * p * 2.03 + vec2(13.7, 29.1); amp *= 0.5;
                     v += amp * noise2D(p);
-                    p = rot * p * 2.03 + vec2(13.7, 29.1);
-                    amp *= 0.5;
                 }
                 return v;
             }
@@ -315,16 +323,18 @@ async function init() {
                     vec2 cloudUV = dir.xz / (h + 0.13);
                     vec2 wind = vec2(uTime * 0.012, uTime * 0.005);
 
-                    // Base billowing cumulus shape + fine cauliflower edges
+                    // Base billowing cumulus shape + fine cauliflower edges (fast single-pass on mobile)
                     float baseN = fbmCloud(cloudUV * 0.65 + wind);
-                    float detailN = fbmCloud(cloudUV * 1.85 - wind * 1.4);
+                    float detailN = (uMobilePerf > 0.5) ? noise2D(cloudUV * 2.1 - wind * 1.4) : fbmCloud(cloudUV * 1.85 - wind * 1.4);
                     float cloudShape = baseN * 0.72 + detailN * 0.28;
                     float cloudDensity = smoothstep(0.47, 0.72, cloudShape);
 
                     if (cloudDensity > 0.001) {
                         // Directional sunlight self-shadowing sample toward the sun
                         vec2 sunStep = normalize(sunDir.xz + vec2(0.0001)) * 0.16;
-                        float shadowSample = fbmCloud((cloudUV + sunStep) * 0.65 + wind);
+                        float shadowSample = (uMobilePerf > 0.5)
+                            ? noise2D((cloudUV + sunStep) * 0.65 + wind)
+                            : fbmCloud((cloudUV + sunStep) * 0.65 + wind);
                         float selfShadow = clamp((shadowSample - cloudShape) * 3.2 + 0.5, 0.0, 1.0);
                         float topLight = clamp(1.0 - selfShadow * 0.75 + detailN * 0.25, 0.0, 1.0);
 
@@ -397,12 +407,12 @@ async function init() {
         texture.generateMipmaps = true;
     });
 
-    const waterGeometry = new THREE.CircleGeometry(7600, 180);
+    const waterGeometry = new THREE.CircleGeometry(isMobile ? 5200 : 7600, isMobile ? 64 : 128);
     water = new Water(
         waterGeometry,
         {
-            textureWidth: 512,
-            textureHeight: 512,
+            textureWidth: isMobile ? 128 : 256,
+            textureHeight: isMobile ? 128 : 256,
             waterNormals: waterNormalsTexture,
             sunDirection: sun,
             sunColor: 0xffe6b8, // Warm golden sunlight specular glints
@@ -419,11 +429,31 @@ async function init() {
     water.material.side = THREE.DoubleSide;
     water.material.transparent = true;
 
-    // Optimize: Skip reflection rendering pass if camera is underwater (since reflections are invisible from below)
+    // Optimize: Throttle planar mirror pass (1/4 frames on mobile, 1/2 on desktop) & hide tiny foliage during reflection pass!
     const originalOnBeforeRender = water.onBeforeRender;
+    let waterMirrorFrame = 0;
     water.onBeforeRender = function(renderer, scene, camera) {
-        if (camera.position.y < 120.0) return; // Skip mirror pass!
+        if (camera.position.y < 120.0) return; // Skip mirror pass underwater!
+        waterMirrorFrame++;
+        const mirrorInterval = isMobile ? 4 : 2;
+        if ((waterMirrorFrame % mirrorInterval) !== 1) return;
+
+        // Hide small instanced props & distant horizon during reflection render pass for 2x faster mirror pass
+        const prevBushes = instancedBushes ? instancedBushes.visible : false;
+        const prevRocks = instancedRocks ? instancedRocks.visible : false;
+        const prevCoconuts = instancedPalmsCoconuts ? instancedPalmsCoconuts.visible : false;
+        const prevLod3 = (terrain && terrain.lodGroup) ? terrain.lodGroup.visible : false;
+        if (instancedBushes) instancedBushes.visible = false;
+        if (instancedRocks) instancedRocks.visible = false;
+        if (instancedPalmsCoconuts) instancedPalmsCoconuts.visible = false;
+        if (terrain && terrain.lodGroup) terrain.lodGroup.visible = false;
+
         originalOnBeforeRender.call(this, renderer, scene, camera);
+
+        if (instancedBushes) instancedBushes.visible = prevBushes;
+        if (instancedRocks) instancedRocks.visible = prevRocks;
+        if (instancedPalmsCoconuts) instancedPalmsCoconuts.visible = prevCoconuts;
+        if (terrain && terrain.lodGroup) terrain.lodGroup.visible = prevLod3;
     };
 
     // Planetary Horizon Vertex Curvature for water
@@ -484,12 +514,7 @@ async function init() {
             );
         }
         float wFbm(vec2 p) {
-            float v = 0.0;
-            v += 0.50 * wNoise2(p); p *= 2.04;
-            v += 0.25 * wNoise2(p); p *= 2.02;
-            v += 0.125 * wNoise2(p); p *= 2.03;
-            v += 0.0625 * wNoise2(p);
-            return v;
+            return 0.65 * wNoise2(p) + 0.35 * wNoise2(p * 2.04 + vec2(3.7, 1.9));
         }
     ` + water.material.fragmentShader;
 
@@ -537,14 +562,18 @@ async function init() {
              vec3 waterBody = mix(ultraShallowTurq, midLagoonCyan, smoothstep(1.2, 4.8, waterDepth));
              waterBody      = mix(waterBody, deepRoyalCobalt, smoothstep(4.2, 11.0, waterDepth));
 
-             // Procedural Living Coral Reef Heads & Mottled Reef Shadows (0.55m .. 8.5m depth)
-             float reefMacro  = wFbm(wPosMod * 0.048);
-             float reefDetail = wFbm(wPosMod * 0.19 + 5.7);
-             float reefPatch  = smoothstep(0.43, 0.67, reefMacro * 0.68 + reefDetail * 0.32)
-                              * smoothstep(0.55, 1.75, waterDepth)
-                              * (1.0 - smoothstep(5.0, 8.8, waterDepth));
-             vec3 darkCoralReef = mix(vec3(0.008, 0.052, 0.082), vec3(0.018, 0.115, 0.135), reefDetail);
-             waterBody = mix(waterBody, darkCoralReef, reefPatch * 0.82);
+             // Procedural Living Coral Reef Heads & Mottled Reef Shadows (ONLY evaluated in shallow reefs < 9.2m!)
+             float reefPatch = 0.0;
+             float reefDetail = 0.5;
+             if (waterDepth < 9.2) {
+                 float reefMacro  = wFbm(wPosMod * 0.048);
+                 reefDetail = wNoise2(wPosMod * 0.19 + 5.7);
+                 reefPatch  = smoothstep(0.43, 0.67, reefMacro * 0.68 + reefDetail * 0.32)
+                            * smoothstep(0.55, 1.75, waterDepth)
+                            * (1.0 - smoothstep(5.0, 8.8, waterDepth));
+                 vec3 darkCoralReef = mix(vec3(0.008, 0.052, 0.082), vec3(0.018, 0.115, 0.135), reefDetail);
+                 waterBody = mix(waterBody, darkCoralReef, reefPatch * 0.82);
+             }
 
              finalColor = mix(waterBody * waveRipple, outgoingLight, physFresnel);
 
@@ -555,23 +584,26 @@ async function init() {
              float sunGlintPath = pow(NdotH, 72.0) * 0.20;
              finalColor += vec3(1.0, 0.90, 0.66) * (sunGlintCore + sunGlintPath);
 
-             // 4. Crisp White Shoreline Swash Lace (0.04m..0.62m) + Reef-Crest Breaker Wisps + Mesopotamia River Flow
-             float inMesopotamiaFlow = 1.0 - smoothstep(1800.0, 3800.0, length(worldPosition.xz - vec2(14200.0, -13800.0)));
-             vec2 flowVel = mix(vec2(time * 0.48, -time * 0.34), vec2(time * 0.16, -time * 1.35), inMesopotamiaFlow);
-             float foamNoise = wFbm(wPosMod * 0.62 + flowVel);
-             float lapWave   = 0.5 + 0.5 * sin(waterDepth * 9.0 - time * 4.8 + foamNoise * 3.2);
-             float shoreLace = smoothstep(0.62, 0.06, waterDepth)
-                             * smoothstep(0.0, 0.05, waterDepth)
-                             * smoothstep(0.42, 0.78, foamNoise * 0.68 + lapWave * 0.46);
+             // 4. Crisp White Shoreline Swash Lace (ONLY evaluated near shore < 2.6m — skips FBM on 90% of ocean pixels!)
+             float surfWhite = 0.0;
+             if (waterDepth < 2.6) {
+                 float inMesopotamiaFlow = 1.0 - smoothstep(1800.0, 3800.0, length(worldPosition.xz - vec2(14200.0, -13800.0)));
+                 vec2 flowVel = mix(vec2(time * 0.48, -time * 0.34), vec2(time * 0.16, -time * 1.35), inMesopotamiaFlow);
+                 float foamNoise = wFbm(wPosMod * 0.62 + flowVel);
+                 float lapWave   = 0.5 + 0.5 * sin(waterDepth * 9.0 - time * 4.8 + foamNoise * 3.2);
+                 float shoreLace = smoothstep(0.62, 0.06, waterDepth)
+                                 * smoothstep(0.0, 0.05, waterDepth)
+                                 * smoothstep(0.42, 0.78, foamNoise * 0.68 + lapWave * 0.46);
 
-             float breakerWave = 0.5 + 0.5 * sin(waterDepth * 5.2 - time * 3.4 + reefDetail * 4.5);
-             float reefBreaker = smoothstep(2.4, 1.45, waterDepth)
-                               * smoothstep(0.75, 1.35, waterDepth)
-                               * smoothstep(0.62, 0.86, foamNoise * 0.55 + breakerWave * 0.50)
-                               * (0.45 + 0.55 * reefPatch);
+                 float breakerWave = 0.5 + 0.5 * sin(waterDepth * 5.2 - time * 3.4 + reefDetail * 4.5);
+                 float reefBreaker = smoothstep(2.4, 1.45, waterDepth)
+                                   * smoothstep(0.75, 1.35, waterDepth)
+                                   * smoothstep(0.62, 0.86, foamNoise * 0.55 + breakerWave * 0.50)
+                                   * (0.45 + 0.55 * reefPatch);
 
-             float surfWhite = clamp(shoreLace * 0.68 + reefBreaker * 0.52, 0.0, 0.85);
-             finalColor = mix(finalColor, vec3(0.96, 0.99, 1.0), surfWhite);
+                 surfWhite = clamp(shoreLace * 0.68 + reefBreaker * 0.52, 0.0, 0.85);
+                 finalColor = mix(finalColor, vec3(0.96, 0.99, 1.0), surfWhite);
+             }
 
              // 5. Beer-Lambert Crystal Transparency at Wet Sand -> Rich Opaque Lagoon/Ocean
              float opticalAlpha = 1.0 - exp(-waterDepth * 0.52);
@@ -1700,6 +1732,20 @@ function handleTerrainInteraction() {
     }
 }
 
+// Zero-GC reusable color objects for animate() loop
+const _animSpaceColor = new THREE.Color(0x000002);
+const _animDefaultTop = new THREE.Color(0x0078d7);
+const _animDefaultBot = new THREE.Color(0x8ce3ff);
+const _animSkyTop = new THREE.Color();
+const _animSkyBot = new THREE.Color();
+const _animFogCol = new THREE.Color();
+const _animShallowWaterFog = new THREE.Color(0x002c3d);
+const _animDeepWaterFog = new THREE.Color(0x00050d);
+const _animMistDayCol = new THREE.Color(0xdcf0fa);
+const _animMistNightCol = new THREE.Color(0x182c48);
+const _animMistFogCol = new THREE.Color();
+const _animFinalFogCol = new THREE.Color();
+
 // ==========================================
 // ANIMATION & PHYSICS LOOP
 // ==========================================
@@ -2187,26 +2233,25 @@ function animate() {
         orbitStars = Math.min(Math.max((altitude - 350.0) / 750.0, 0.0), 1.0);
     }
 
-    const skyTopColor = worldRealism ? worldRealism.currentTopColor : new THREE.Color(0x0078d7);
-    const skyBottomColor = worldRealism ? worldRealism.currentBottomColor : new THREE.Color(0x8ce3ff);
+    const skyTopColor = worldRealism ? worldRealism.currentTopColor : _animDefaultTop;
+    const skyBottomColor = worldRealism ? worldRealism.currentBottomColor : _animDefaultBot;
     const nightStars = worldRealism ? worldRealism.currentStarIntensity : 0.0;
     const nightFactor = worldRealism ? worldRealism.currentNightFactor : 0.0;
     const starIntensity = Math.max(orbitStars, nightStars);
-    const spaceColor = new THREE.Color(0x000002); // Deep black space
  
-    // Interpolate sky colors based on altitude
-    const currentSkyTop = skyTopColor.clone().lerp(spaceColor, altFactor);
-    const currentSkyBottom = skyBottomColor.clone().lerp(spaceColor, altFactor);
+    // Interpolate sky colors based on altitude (zero per-frame GC allocations)
+    _animSkyTop.copy(skyTopColor).lerp(_animSpaceColor, altFactor);
+    _animSkyBot.copy(skyBottomColor).lerp(_animSpaceColor, altFactor);
  
     if (sky && sky.material && sky.material.uniforms) {
-        sky.material.uniforms['topColor'].value.copy(currentSkyTop);
-        sky.material.uniforms['bottomColor'].value.copy(currentSkyBottom);
+        sky.material.uniforms['topColor'].value.copy(_animSkyTop);
+        sky.material.uniforms['bottomColor'].value.copy(_animSkyBot);
         if (sky.material.uniforms['starIntensity']) {
             sky.material.uniforms['starIntensity'].value = starIntensity;
         }
     }
  
-    const currentFogColor = skyBottomColor.clone().lerp(spaceColor, altFactor);
+    _animFogCol.copy(skyBottomColor).lerp(_animSpaceColor, altFactor);
  
     if (isLookingFromBelow) {
         // Completely hide the sky dome, mist ring and clouds while underwater so no daylight sky/horizon leaks through
@@ -2224,13 +2269,11 @@ function animate() {
         }
  
         // Interpolate fog color from deep rich marine teal to dark abyss midnight blue
-        const shallowWaterFog = new THREE.Color(0x002c3d);
-        const deepWaterFog = new THREE.Color(0x00050d);
-        const interpolatedFogColor = shallowWaterFog.clone().lerp(deepWaterFog, depthFactor);
+        _animFinalFogCol.copy(_animShallowWaterFog).lerp(_animDeepWaterFog, depthFactor);
 
         // Keep both fog and background strictly matching to eliminate any bright horizon or distance contrast
-        scene.fog.color.copy(interpolatedFogColor);
-        scene.background.copy(interpolatedFogColor);
+        scene.fog.color.copy(_animFinalFogCol);
+        scene.background.copy(_animFinalFogCol);
  
         // Underwater visibility range: 100m near surface down to 40m in deep abyss
         scene.fog.near = 4.0;
@@ -2246,7 +2289,7 @@ function animate() {
         // Restore sky dome, mist ring and clouds above water
         if (sky) sky.visible = true;
         const camDistAtlantis = Math.hypot(camera.position.x - (-10800.0), camera.position.z - (-10600.0));
-        if (atlantisMistGroup) atlantisMistGroup.visible = (camDistAtlantis < 12000.0);
+        if (atlantisMistGroup) atlantisMistGroup.visible = (camDistAtlantis < 6200.0);
         if (clouds) {
             for (let i = 0; i < clouds.length; i++) clouds[i].visible = true;
         }
@@ -2263,10 +2306,10 @@ function animate() {
             mistImmerse = Math.max(0.0, rBand * hBand);
         }
 
-        const mistFogColor = new THREE.Color(0xdcf0fa).lerp(new THREE.Color(0x182c48), nightFactor * 0.82);
-        const finalFogCol = currentFogColor.clone().lerp(mistFogColor, mistImmerse * 0.90);
-        scene.fog.color.copy(finalFogCol);
-        scene.background.copy(finalFogCol);
+        _animMistFogCol.copy(_animMistDayCol).lerp(_animMistNightCol, nightFactor * 0.82);
+        _animFinalFogCol.copy(_animFogCol).lerp(_animMistFogCol, mistImmerse * 0.90);
+        scene.fog.color.copy(_animFinalFogCol);
+        scene.background.copy(_animFinalFogCol);
 
         // Clear panoramic view across all 4.8km concentric rings & walls (1950m .. 4100m), thickening smoothly inside the Mist Veil!
         const baseNear = 1950.0 + (10000.0 - 1950.0) * altFactor;
@@ -2565,17 +2608,19 @@ function createAtlantisMistRing(scene) {
 // PROCEDURAL ENVIRONMENT GENERATION (PALM TREES, TROPICAL BUSHES & BOULDERS)
 // ==========================================
 function spawnEnvironmentObjects(scene, terrain) {
-    const palmTreesCount = 2200;
-    const pineTreesCount = 2000;
-    const rocksCount = 420;
-    const bushesCount = 2600;
+    // Adaptive instance budgets: cuts mobile foliage vertex/overdraw load by >70% while keeping every region lush!
+    const palmTreesCount = isMobile ? 680 : 1850;
+    const pineTreesCount = isMobile ? 720 : 1750;
+    const rocksCount     = isMobile ? 160 : 380;
+    const bushesCount    = isMobile ? 650 : 2100;
     
     // Procedural Coconut Palm Tree generator (seamless curved trunk & lush arching fronds)
     function createPalmTree() {
         const treeGroup = new THREE.Group();
         
-        // Graceful 10-segment curved coconut trunk
-        const trunkSegmentsCount = 10;
+        // Graceful curved coconut trunk (6 segments on mobile, 10 on desktop)
+        const trunkSegmentsCount = isMobile ? 6 : 10;
+        const trunkRadialSegs = isMobile ? 5 : 8;
         const trunkGroup = new THREE.Group();
         
         // Warm weathered coconut palm bark material (exact hex matched by instanced extractor)
@@ -2613,7 +2658,7 @@ function spawnEnvironmentObjects(scene, terrain) {
                 Math.sin(leanAngle) * Math.sin(segTilt)
             ).normalize();
             
-            const segmentGeo = new THREE.CylinderGeometry(rTop, rBottom, h, 8);
+            const segmentGeo = new THREE.CylinderGeometry(rTop, rBottom, h, trunkRadialSegs);
             const segment = new THREE.Mesh(segmentGeo, trunkMat);
             segment.castShadow = true;
             segment.receiveShadow = true;
@@ -2625,10 +2670,12 @@ function spawnEnvironmentObjects(scene, terrain) {
                 curZ + segDir.z * (h * 0.5 - 0.08)
             );
             
-            const ringGeo = new THREE.CylinderGeometry(rBottom * 1.07, rBottom * 1.05, 0.10, 8);
-            const ring = new THREE.Mesh(ringGeo, trunkMat);
-            ring.position.y = -h * 0.32;
-            segment.add(ring);
+            if (!isMobile) {
+                const ringGeo = new THREE.CylinderGeometry(rBottom * 1.07, rBottom * 1.05, 0.10, trunkRadialSegs);
+                const ring = new THREE.Mesh(ringGeo, trunkMat);
+                ring.position.y = -h * 0.32;
+                segment.add(ring);
+            }
             
             trunkGroup.add(segment);
             
@@ -2638,8 +2685,8 @@ function spawnEnvironmentObjects(scene, terrain) {
         }
         treeGroup.add(trunkGroup);
         
-        // Leaves at the crown (12 drooping arching feathered palm fronds)
-        const leavesCount = 12;
+        // Leaves at the crown (8 drooping arching fronds on mobile, 12 on desktop)
+        const leavesCount = isMobile ? 8 : 12;
         const leafMat = new THREE.MeshStandardMaterial({
             color: 0x2e8b3c, // Rich natural tropical palm green
             flatShading: false,
@@ -2678,7 +2725,7 @@ function spawnEnvironmentObjects(scene, terrain) {
                 stemPart.rotation.x = -rotX;
                 leaf.add(stemPart);
                 
-                const leafletsPerSeg = 4;
+                const leafletsPerSeg = isMobile ? 2 : 4;
                 for (let f = 0; f < leafletsPerSeg; f++) {
                     const segmentProgress = (j * leafletsPerSeg + f) / (stemSegments * leafletsPerSeg);
                     const leafletLength = 1.35 * Math.sin(segmentProgress * Math.PI);
@@ -3534,18 +3581,18 @@ function spawnEnvironmentObjects(scene, terrain) {
     instancedRocks = new THREE.InstancedMesh(masterRockGeo, rockMat, rocksCount);
     instancedBushes = new THREE.InstancedMesh(masterBushGeo, bushMat, bushesCount);
 
-    // Configure shadows (alphaTest foliage casts real dappled leaf shadows!)
-    instancedPalmsTrunk.castShadow = true; instancedPalmsTrunk.receiveShadow = true;
-    instancedPalmsLeaves.castShadow = true; instancedPalmsLeaves.receiveShadow = true;
-    instancedPalmsCoconuts.castShadow = true;
+    // Configure shadows (skip shadow casting on small bushes/rocks/coconuts and alpha-tested leaves on mobile for massive GPU speedup!)
+    instancedPalmsTrunk.castShadow = true; instancedPalmsTrunk.receiveShadow = !isMobile;
+    instancedPalmsLeaves.castShadow = !isMobile; instancedPalmsLeaves.receiveShadow = !isMobile;
+    instancedPalmsCoconuts.castShadow = false;
     
-    instancedPinesTrunk.castShadow = true; instancedPinesTrunk.receiveShadow = true;
-    instancedPinesFoliage.castShadow = true; instancedPinesFoliage.receiveShadow = true;
-    instancedPinesBTrunk.castShadow = true; instancedPinesBTrunk.receiveShadow = true;
-    instancedPinesBFoliage.castShadow = true; instancedPinesBFoliage.receiveShadow = true;
+    instancedPinesTrunk.castShadow = true; instancedPinesTrunk.receiveShadow = !isMobile;
+    instancedPinesFoliage.castShadow = !isMobile; instancedPinesFoliage.receiveShadow = !isMobile;
+    instancedPinesBTrunk.castShadow = true; instancedPinesBTrunk.receiveShadow = !isMobile;
+    instancedPinesBFoliage.castShadow = !isMobile; instancedPinesBFoliage.receiveShadow = !isMobile;
     
-    instancedRocks.castShadow = true; instancedRocks.receiveShadow = true;
-    instancedBushes.castShadow = true; instancedBushes.receiveShadow = true;
+    instancedRocks.castShadow = false; instancedRocks.receiveShadow = true;
+    instancedBushes.castShadow = false; instancedBushes.receiveShadow = !isMobile;
 
     // Prevent premature frustum culling of archipelago instanced trees/rocks at screen edges
     instancedPalmsTrunk.frustumCulled = false;

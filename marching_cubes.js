@@ -697,6 +697,8 @@ export class VoxelTerrain {
 
         // Camera position uniform for planetary horizon curvature & detail LOD
         this.cameraPos = new THREE.Vector3();
+        this.isMobile = (typeof navigator !== 'undefined' && /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)) || (typeof window !== 'undefined' && 'ontouchstart' in window);
+        this.mobilePerfUniform = { value: this.isMobile ? 1.0 : 0.0 };
 
         // Next-Gen Terrain Material with Smooth Normals + Procedural Triplanar Detail Shader
         this.material = new THREE.MeshStandardMaterial({
@@ -709,6 +711,7 @@ export class VoxelTerrain {
 
         this.material.onBeforeCompile = (shader) => {
             shader.uniforms.uCameraPos = { value: this.cameraPos };
+            shader.uniforms.uMobilePerf = this.mobilePerfUniform;
 
             shader.vertexShader = `
                 uniform vec3 uCameraPos;
@@ -732,6 +735,7 @@ export class VoxelTerrain {
 
             shader.fragmentShader = `
                 uniform vec3 uCameraPos;
+                uniform float uMobilePerf;
                 varying vec3 vMCWorldPos;
                 varying vec3 vMCTerrainNormal;
 
@@ -755,12 +759,7 @@ export class VoxelTerrain {
                 }
 
                 float mcFbm3(vec3 p) {
-                    float v = 0.0;
-                    v += 0.500 * mcNoise3(p); p *= 2.03;
-                    v += 0.250 * mcNoise3(p); p *= 2.01;
-                    v += 0.125 * mcNoise3(p); p *= 2.02;
-                    v += 0.0625 * mcNoise3(p);
-                    return v;
+                    return 0.66 * mcNoise3(p) + 0.34 * mcNoise3(p * 2.04 + vec3(3.1, 1.7, 5.3));
                 }
 
                 float mcBumpNoise(vec3 p) {
@@ -777,15 +776,15 @@ export class VoxelTerrain {
                  // Wrap coordinates modulo 4096m so 32-bit float noise stays sub-millimeter sharp across the entire planet!
                  vec3 mcPosW = mod(vMCWorldPos, 4096.0);
 
-                 // Multi-scale 3D procedural noise for fractured coastal rock, dappled jungle turf & coral sand
+                 // Multi-scale 3D procedural noise (adaptive ALU budget: 4x faster on mobile/performance GPUs!)
                  float nMacro = mcFbm3(mcPosW * 0.038);
-                 float nMed   = mcFbm3(mcPosW * 0.19);
-                 float nFine  = mcNoise3(mcPosW * 1.15);
-                 float nMicro = mcNoise3(mcPosW * 5.2);
+                 float nMed   = (uMobilePerf > 0.5) ? mcNoise3(mcPosW * 0.19) : mcFbm3(mcPosW * 0.19);
+                 float nFine  = (uMobilePerf > 0.5) ? nMed : mcNoise3(mcPosW * 1.15);
+                 float nMicro = (uMobilePerf > 0.5) ? 0.5 : mcNoise3(mcPosW * 5.2);
 
                  // 1. Natural Warm Coastal Cliffs (ONLY on genuinely steep >57 deg bluffs — zero grey/black blotches on hills!)
                  float ridgeFrac1 = 1.0 - abs(mcNoise3(mcPosW * vec3(0.11, 0.15, 0.11)) * 2.0 - 1.0);
-                 float ridgeFrac2 = 1.0 - abs(mcNoise3(mcPosW * 0.45 + 3.7) * 2.0 - 1.0);
+                 float ridgeFrac2 = (uMobilePerf > 0.5) ? nMed : (1.0 - abs(mcNoise3(mcPosW * 0.45 + 3.7) * 2.0 - 1.0));
                  float rockCrevice = smoothstep(0.25, 0.78, ridgeFrac1 * 0.62 + ridgeFrac2 * 0.38);
 
                  // Strictly expose coastal rock ONLY on near-vertical cliff walls (slope < 0.54, i.e. > 57 degrees)
@@ -868,18 +867,20 @@ export class VoxelTerrain {
             shader.fragmentShader = shader.fragmentShader.replace(
                 '#include <normal_fragment_maps>',
                 `#include <normal_fragment_maps>
-                 // Distance-gated 3D Chiseled Micro-Normal Relief (crisp foreground rocks & sand ripples + 3x faster distant GPU!)
-                 float camDistMC = length(vMCWorldPos - uCameraPos);
-                 float bumpLod = 1.0 - smoothstep(48.0, 155.0, camDistMC);
-                 if (bumpLod > 0.01) {
-                     vec3 bumpPos = mod(vMCWorldPos, 4096.0) * mix(1.05, 0.52, rockMask);
-                     float eps = 0.11;
-                     float h0 = mcBumpNoise(bumpPos);
-                     float hx = mcBumpNoise(bumpPos + vec3(eps, 0.0, 0.0)) - h0;
-                     float hy = mcBumpNoise(bumpPos + vec3(0.0, eps, 0.0)) - h0;
-                     float hz = mcBumpNoise(bumpPos + vec3(0.0, 0.0, eps)) - h0;
-                     float bumpStrength = mix(0.12, 0.52, rockMask) * smoothstep(119.5, 121.2, wy) * bumpLod;
-                     normal = normalize(normal - vec3(hx, hy, hz) * (bumpStrength / eps));
+                 // Distance-gated 3D Chiseled Micro-Normal Relief (skipped on Mobile/Performance for 4x faster GPU fillrate!)
+                 if (uMobilePerf < 0.5) {
+                     float camDistMC = length(vMCWorldPos - uCameraPos);
+                     float bumpLod = 1.0 - smoothstep(42.0, 115.0, camDistMC);
+                     if (bumpLod > 0.01) {
+                         vec3 bumpPos = mod(vMCWorldPos, 4096.0) * mix(1.05, 0.52, rockMask);
+                         float eps = 0.11;
+                         float h0 = mcBumpNoise(bumpPos);
+                         float hx = mcBumpNoise(bumpPos + vec3(eps, 0.0, 0.0)) - h0;
+                         float hy = mcBumpNoise(bumpPos + vec3(0.0, eps, 0.0)) - h0;
+                         float hz = mcBumpNoise(bumpPos + vec3(0.0, 0.0, eps)) - h0;
+                         float bumpStrength = mix(0.12, 0.52, rockMask) * smoothstep(119.5, 121.2, wy) * bumpLod;
+                         normal = normalize(normal - vec3(hx, hy, hz) * (bumpStrength / eps));
+                     }
                  }`
             );
 
@@ -930,10 +931,17 @@ export class VoxelTerrain {
                 lod1Dist: 520.0,
                 lod2Dist: 1050.0,
                 horizonDist: 3000.0
+            },
+            mobile: {
+                name: 'MOBILE TURBO',
+                lod0Dist: 145.0,
+                lod1Dist: 360.0,
+                lod2Dist: 720.0,
+                horizonDist: 2400.0
             }
         };
-        this.lodPresetKey = 'balanced';
-        this.lodConfig = { ...this.lodPresets.balanced };
+        this.lodPresetKey = this.isMobile ? 'mobile' : 'balanced';
+        this.lodConfig = { ...this.lodPresets[this.lodPresetKey] };
         this.lodHysteresis = 28.0; // Prevents LOD flickering at ring boundaries
 
         // Distant Horizon LOD 3 Tile State
@@ -2252,13 +2260,18 @@ export class VoxelTerrain {
         if (!this.lodPresets[presetKey]) return this.lodConfig;
         this.lodPresetKey = presetKey;
         this.lodConfig = { ...this.lodPresets[presetKey] };
+        if (this.mobilePerfUniform) {
+            this.mobilePerfUniform.value = (presetKey === 'mobile' || presetKey === 'performance') ? 1.0 : 0.0;
+        }
         this.lastScanTime = 0;
         this.lastLod3ScanTime = 0;
         return this.lodConfig;
     }
 
     cycleLodPreset() {
-        const order = ['balanced', 'ultra', 'performance'];
+        const order = this.isMobile
+            ? ['mobile', 'performance', 'balanced', 'ultra']
+            : ['balanced', 'ultra', 'performance', 'mobile'];
         const nextIdx = (order.indexOf(this.lodPresetKey) + 1) % order.length;
         return this.setLodPreset(order[nextIdx]);
     }
