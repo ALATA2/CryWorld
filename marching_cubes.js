@@ -1474,6 +1474,29 @@ export class VoxelTerrain {
             carve *= endFade * startFade;
         }
 
+        // 6. LAGO D'ORTA (Elongated N-S Alpine Lake just East of Varallo / Borgosesia, matching real satellite map!)
+        const ortaDx = (bx - 275.0) / 36.0;
+        const ortaDz = (bz + 215.0) / 175.0;
+        const dOrta = Math.sqrt(ortaDx * ortaDx + ortaDz * ortaDz);
+        if (dOrta < 1.15) {
+            const oCarve = (dOrta <= 0.72) ? 1.0 : (0.5 + 0.5 * Math.cos(((dOrta - 0.72) / 0.43) * Math.PI));
+            carve = Math.max(carve, oCarve);
+        }
+
+        // 7. VAL MASTALLONE (Branching North from Varallo) & VAL SERMENZA (Branching NW from Balmuccia)
+        const dMastallone = Math.abs(bx + 42.0 - Math.sin(bz * 0.02) * 14.0);
+        if (bz < -280.0 && bz > -520.0 && dMastallone < 38.0) {
+            const mT = 1.0 - dMastallone / 38.0;
+            const mS = mT * mT * (3.0 - 2.0 * mT);
+            hill = hill * (1.0 - 0.48 * mS) + 10.5 * (0.48 * mS);
+        }
+        const dSermenza = Math.abs((bx + 195.0) - (bz + 340.0) * 0.65);
+        if (bz < -335.0 && bz > -565.0 && dSermenza < 36.0) {
+            const sT = 1.0 - dSermenza / 36.0;
+            const sS = sT * sT * (3.0 - 2.0 * sT);
+            hill = hill * (1.0 - 0.48 * sS) + 11.2 * (0.48 * sS);
+        }
+
         if (carve > 0.0) {
             const riverFloorW = 0.72;
             const riverFloorH = 4.45;
@@ -1685,7 +1708,9 @@ export class VoxelTerrain {
             }
             if (wy <= 122.4) {
                 _tempBiomeInfo.type = 'lagoon_atoll';
-                _tempBiomeInfo.name = '🌊 FIUME SESIA (VALSESIA, PIEMONTE)';
+                _tempBiomeInfo.name = (bx > 550.0)
+                    ? '🏞️ LAGO D\'ORTA (CUSIO — EST DI VARALLO / BORGOSESIA)'
+                    : '🌊 FIUME SESIA (VALSESIA, PIEMONTE)';
                 return _tempBiomeInfo;
             }
             if (Math.hypot(bx + 1320.0, bz + 1170.0) < 340.0) {

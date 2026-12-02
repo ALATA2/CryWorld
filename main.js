@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { VoxelTerrain } from './marching_cubes.js?v=0.217';
-import { WaterSystem } from './water_system.js?v=0.217';
-import { createAtlantisCapital } from './atlantis_capital.js?v=0.217';
-import { WorldRealismSystem } from './world_realism.js?v=0.217';
-import { OrbitalPlanetSystem } from './orbital_planet.js?v=0.217';
+import { VoxelTerrain } from './marching_cubes.js?v=0.218';
+import { WaterSystem } from './water_system.js?v=0.218';
+import { createAtlantisCapital } from './atlantis_capital.js?v=0.218';
+import { WorldRealismSystem } from './world_realism.js?v=0.218';
+import { OrbitalPlanetSystem } from './orbital_planet.js?v=0.218';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ==========================================
@@ -208,7 +208,8 @@ async function init() {
             sunDirection: { value: new THREE.Vector3() },
             starIntensity: { value: 0.0 },
             uTime: { value: 0.0 },
-            uMobilePerf: { value: isMobile ? 1.0 : 0.0 }
+            uMobilePerf: { value: isMobile ? 1.0 : 0.0 },
+            uAltFactor: { value: 0.0 }
         },
         vertexShader: `
             varying vec3 vWorldPosition;
@@ -228,6 +229,7 @@ async function init() {
             uniform float starIntensity;
             uniform float uTime;
             uniform float uMobilePerf;
+            uniform float uAltFactor;
 
             // Fast hashes & 2D/3D Value Noise for volumetric cumulus clouds and stars
             float hash21(vec2 p) {
@@ -317,8 +319,9 @@ async function init() {
                     skyColor += starTint * stars * starIntensity;
                 }
 
-                // Volumetric-Style Tropical Cumulus Clouds in Upper Hemisphere
-                float cloudVis = (1.0 - starIntensity * 0.92) * smoothstep(0.015, 0.14, h);
+                // Volumetric-Style Tropical Cumulus Clouds in Upper Hemisphere (100% vanished in outer space!)
+                float spaceCloudFade = 1.0 - smoothstep(0.05, 0.35, uAltFactor);
+                float cloudVis = (1.0 - starIntensity) * spaceCloudFade * smoothstep(0.015, 0.14, h);
                 if (cloudVis > 0.001 && h > 0.01) {
                     // Project ray onto curved atmospheric cloud dome
                     vec2 cloudUV = dir.xz / (h + 0.13);
@@ -2259,6 +2262,9 @@ function animate() {
         sky.material.uniforms['bottomColor'].value.copy(_animSkyBot);
         if (sky.material.uniforms['starIntensity']) {
             sky.material.uniforms['starIntensity'].value = starIntensity;
+        }
+        if (sky.material.uniforms['uAltFactor']) {
+            sky.material.uniforms['uAltFactor'].value = altFactor;
         }
     }
  
