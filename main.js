@@ -2,17 +2,18 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { VoxelTerrain } from './marching_cubes.js?v=0.215';
-import { WaterSystem } from './water_system.js?v=0.215';
-import { createAtlantisCapital } from './atlantis_capital.js?v=0.215';
-import { WorldRealismSystem } from './world_realism.js?v=0.215';
+import { VoxelTerrain } from './marching_cubes.js?v=0.216';
+import { WaterSystem } from './water_system.js?v=0.216';
+import { createAtlantisCapital } from './atlantis_capital.js?v=0.216';
+import { WorldRealismSystem } from './world_realism.js?v=0.216';
+import { OrbitalPlanetSystem } from './orbital_planet.js?v=0.216';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ==========================================
 // GAME STATE variables
 // ==========================================
 let scene, camera, renderer, clock;
-let terrain, water, sky, sun, dirLight, ambientLight, hemiLight, heightmapTexture, heightmapData, waterSystem, worldRealism;
+let terrain, water, sky, sun, dirLight, ambientLight, hemiLight, heightmapTexture, heightmapData, waterSystem, worldRealism, orbitalPlanet, envGroup;
 let hmCenterX = 14200.0, hmCenterZ = -13800.0;
 const hmBoundsUniform = { value: new THREE.Vector4(14200.0 - 2611.2, -13800.0 - 2611.2, 5222.4, 5222.4) };
 let lastShadowSnapX = 1e9, lastShadowSnapZ = 1e9, prevShadowQueueLen = 0;
@@ -642,6 +643,9 @@ async function init() {
 
     // 6. Marching Cubes Voxel Terrain Setup (Height 96 voxels = 288m for Sacred Mountain, Mount Ararat & Alpine Peaks)
     terrain = new VoxelTerrain(scene, 256, 96, 256, 3.0);
+
+    // 6-orb. Seamless Orbital Planetary Sphere (LOD 4 — full 360° Earth visible from high altitude & space at 60 FPS!)
+    orbitalPlanet = new OrbitalPlanetSystem(scene, terrain, { isMobile });
 
     setCryingProgress(50, '👑 CRYING... Erezione Capitale di Atlantide (Cleito) & 4 Mura...');
     await nextFrame();
@@ -1827,11 +1831,15 @@ function animate() {
 
         const isMoving = keyStates.KeyW || keyStates.KeyS || keyStates.KeyA || keyStates.KeyD;
 
+        // Smooth altitude-based orbital flight speed boost (1x on ground -> up to 22x in high orbit so you can fly to space in seconds!)
+        const altAboveSeaFly = Math.max(0.0, camera.position.y - 120.0);
+        const orbitalSpeedMult = isFlying ? (1.0 + Math.min(22.0, Math.max(0.0, (altAboveSeaFly - 180.0) / 650.0))) : 1.0;
+
         // Jump execution or swim/fly upwards
         if (keyStates.Space) {
             if (isFlying) {
-                // Fly upwards (3x speed with Shift: 270.0 vs 90.0)
-                velocity.y += (keyStates.ShiftLeft ? 270.0 : 90.0) * delta;
+                // Fly upwards (3x speed with Shift + smooth orbital altitude boost)
+                velocity.y += (keyStates.ShiftLeft ? 270.0 : 90.0) * orbitalSpeedMult * delta;
             } else if (hasWaterHere && (camera.position.y < localWaterLevel + 1.2 && camera.position.y >= localWaterLevel - 1.8)) {
                 // Surface water-exit jump / leap onto shore / canal bank
                 velocity.y = Math.max(velocity.y, jumpForce * 1.3);
@@ -1849,19 +1857,19 @@ function animate() {
             }
         }
 
-        // Fly downwards with Q (3x speed with Shift: 270.0 vs 90.0)
+        // Fly downwards with Q (3x speed with Shift + smooth orbital altitude boost)
         if (keyStates.KeyQ && isFlying) {
-            velocity.y -= (keyStates.ShiftLeft ? 270.0 : 90.0) * delta;
+            velocity.y -= (keyStates.ShiftLeft ? 270.0 : 90.0) * orbitalSpeedMult * delta;
         }
 
         direction.z = Number(keyStates.KeyW) - Number(keyStates.KeyS);
         direction.x = Number(keyStates.KeyA) - Number(keyStates.KeyD);
         direction.normalize(); // Ensure uniform movement speed
 
-        // Speed calculation (3x flight speed with Shift: 300.0 vs 100.0)
+        // Speed calculation (3x flight speed with Shift + orbital altitude boost)
         let currentSpeed;
         if (isFlying) {
-            currentSpeed = keyStates.ShiftLeft ? 300.0 : 100.0;
+            currentSpeed = (keyStates.ShiftLeft ? 300.0 : 100.0) * orbitalSpeedMult;
         } else {
             currentSpeed = keyStates.ShiftLeft ? runSpeed : moveSpeed;
             if (inWater) {
@@ -1911,11 +1919,14 @@ function animate() {
         controls.moveRight(velocity.x * delta);
         controls.moveForward(-velocity.z * delta);
 
-        // Keep player inside planetary globe boundaries (64km West-East, 32km North-South)
+        // Seamless 360° East-West planetary wraparound (-64km .. +64km) & North-South pole clamp (-31.5km .. +31.5km)
         const boundX = 64000;
-        const boundZ = 32000;
-        camera.position.x = Math.max(-boundX, Math.min(boundX, camera.position.x));
+        const boundZ = 31500;
+        if (camera.position.x > boundX) camera.position.x -= boundX * 2;
+        if (camera.position.x < -boundX) camera.position.x += boundX * 2;
         camera.position.z = Math.max(-boundZ, Math.min(boundZ, camera.position.z));
+        // Allow climbing all the way into deep space (up to 65 km altitude) to view the whole spherical Earth!
+        camera.position.y = Math.min(65000.0, camera.position.y);
 
         // Horizontal movement & collision solver (supports smooth shore-climbing and walking up slopes/steps)
         if (!isFlying) {
@@ -2454,8 +2465,32 @@ function animate() {
         sky.material.uniforms['uTime'].value += delta;
     }
 
-    // 5e. Update active terrain chunks, distant Atlantis LOD & shaders, and snap shadow frustum
+    // 5e. Seamless Orbital Planetary Sphere (LOD 4) + Local Voxel Terrain Streaming
+    let hideLocalForOrbit = false;
+    if (orbitalPlanet) {
+        const orbState = orbitalPlanet.update(delta, camera.position, sun);
+        hideLocalForOrbit = orbState.hideLocalWorld;
+
+        // Dynamically expand camera far plane & starry sky dome in deep space so the entire spherical globe is never clipped
+        const altOrb = Math.max(0.0, camera.position.y - 120.0);
+        const desiredFar = (altOrb > 1200.0) ? Math.max(65000.0, altOrb * 3.0 + 62000.0) : 45000.0;
+        if (Math.abs(camera.far - desiredFar) > 4000.0) {
+            camera.far = desiredFar;
+            camera.updateProjectionMatrix();
+        }
+        if (sky) {
+            sky.scale.setScalar(camera.far * 0.82);
+        }
+    }
+
     if (terrain) {
+        terrain.group.visible = !hideLocalForOrbit;
+        if (terrain.lodGroup) terrain.lodGroup.visible = !hideLocalForOrbit;
+    }
+    if (water) water.visible = !hideLocalForOrbit;
+    if (envGroup) envGroup.visible = !hideLocalForOrbit;
+
+    if (terrain && !hideLocalForOrbit) {
         const dynamicRenderDist = Math.min(1350.0, 1050.0 + altFactor * 300.0); // 1050m on ground, 1350m in orbit
         terrain.updateChunksAroundPlayer(camera.position, dynamicRenderDist);
         if (atlantisCapital) {
@@ -3409,7 +3444,7 @@ function spawnEnvironmentObjects(scene, terrain) {
     }
 
     // Group to hold env meshes. Centered relative to voxel terrain group
-    const envGroup = new THREE.Group();
+    envGroup = new THREE.Group();
     envGroup.position.copy(terrain.group.position);
     scene.add(envGroup);
 

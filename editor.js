@@ -1,15 +1,16 @@
 import * as THREE from "three";
 import { Water } from "three/addons/objects/Water.js";
 import { Sky } from "three/addons/objects/Sky.js";
-import { VoxelTerrain } from "./marching_cubes.js?v=0.215";
-import { createAtlantisCapital } from "./atlantis_capital.js?v=0.215";
-import { WorldRealismSystem } from "./world_realism.js?v=0.215";
+import { VoxelTerrain } from "./marching_cubes.js?v=0.216";
+import { createAtlantisCapital } from "./atlantis_capital.js?v=0.216";
+import { WorldRealismSystem } from "./world_realism.js?v=0.216";
+import { OrbitalPlanetSystem } from "./orbital_planet.js?v=0.216";
 
 // ==========================================
 // EDITOR GAMEPLAY STATE & GLOBALS
 // ==========================================
 let scene, camera, renderer, clock;
-let terrain, water, sky, sun, dirLight, ambientLight, hemiLight, worldRealism;
+let terrain, water, sky, sun, dirLight, ambientLight, hemiLight, worldRealism, orbitalPlanet;
 let atlantisMistGroup = null, atlantisMistUniforms = null, atlantisCapital = null;
 let heightmapData = null, heightmapTexture = null;
 let hmCenterX = 14200.0, hmCenterZ = -13800.0;
@@ -501,6 +502,7 @@ async function init() {
     // Initialize World Realism System (5-Min Day/Night Cycle, Spawn Campfire, Twin Springs, Regional Wildlife)
     worldRealism = new WorldRealismSystem(scene, terrain, { isEditor: true });
     worldRealism.refreshCampfireHeight();
+    orbitalPlanet = new OrbitalPlanetSystem(scene, terrain, { isMobile: isMobileEditor });
     initEditorCompass();
 
     // Foliage Group
@@ -1701,11 +1703,32 @@ function animate() {
         }
     }
 
-    // 8. Stream voxel chunks around player/camera & update distant Atlantis LOD
-    terrain.updateChunksAroundPlayer(camera.position, 1080);
-    terrain.update();
-    if (atlantisCapital) {
-        atlantisCapital.update(delta, camera.position, 1080);
+    // 8. Seamless Orbital Planetary Sphere (LOD 4) + Stream voxel chunks around camera
+    let hideLocalEditor = false;
+    if (orbitalPlanet) {
+        const orbSun = worldRealism ? worldRealism.lightDirection : sun;
+        const orbState = orbitalPlanet.update(delta, camera.position, orbSun);
+        hideLocalEditor = orbState.hideLocalWorld;
+        const altOrb = Math.max(0.0, camera.position.y - 120.0);
+        const desiredFar = (altOrb > 1200.0) ? Math.max(65000.0, altOrb * 3.0 + 62000.0) : 45000.0;
+        if (Math.abs(camera.far - desiredFar) > 4000.0) {
+            camera.far = desiredFar;
+            camera.updateProjectionMatrix();
+        }
+        if (sky) sky.scale.setScalar(camera.far * 0.82);
+    }
+
+    terrain.group.visible = !hideLocalEditor;
+    if (terrain.lodGroup) terrain.lodGroup.visible = !hideLocalEditor;
+    if (water) water.visible = !hideLocalEditor;
+    if (foliageGroup) foliageGroup.visible = !hideLocalEditor;
+
+    if (!hideLocalEditor) {
+        terrain.updateChunksAroundPlayer(camera.position, 1080);
+        terrain.update();
+        if (atlantisCapital) {
+            atlantisCapital.update(delta, camera.position, 1080);
+        }
     }
 
     renderer.render(scene, camera);
