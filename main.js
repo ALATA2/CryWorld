@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { VoxelTerrain } from './marching_cubes.js?v=0.219';
-import { WaterSystem } from './water_system.js?v=0.219';
-import { createAtlantisCapital } from './atlantis_capital.js?v=0.219';
-import { WorldRealismSystem } from './world_realism.js?v=0.219';
-import { OrbitalPlanetSystem } from './orbital_planet.js?v=0.219';
+import { VoxelTerrain } from './marching_cubes.js?v=0.220';
+import { WaterSystem } from './water_system.js?v=0.220';
+import { createAtlantisCapital } from './atlantis_capital.js?v=0.220';
+import { WorldRealismSystem } from './world_realism.js?v=0.220';
+import { OrbitalPlanetSystem } from './orbital_planet.js?v=0.220';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ==========================================
@@ -1327,10 +1327,10 @@ function teleportToRegion(regionKey) {
         targetYaw = 1.57;
         label = '🏛️ Colonne d\'Ercole (Stretto di Gibilterra)';
     } else if (regionKey === 'borgosesia') {
-        targetX = 2950.0; // Borgosesia — Porta della Valsesia (45.7169°N, 8.2764°E) -> Varallo -> Alagna -> Monte Rosa
-        targetZ = -15650.0;
-        targetYaw = 0.22; // Looking North-Northwest straight up the Valsesia valley toward Varallo, Alagna & Monte Rosa
-        label = '🌲 Borgosesia — Valsesia, Varallo, Alagna & Monte Rosa (Italia)';
+        targetX = 2943.0; // Borgosesia — Porta della Valsesia (45.7169°N, 8.2764°E) on REAL Earth SRTM DEM!
+        targetZ = -16254.0;
+        targetYaw = 0.22; // Looking North-Northwest up the real Valsesia toward Varallo, Alagna & Monte Rosa
+        label = '🌲 Borgosesia — Valsesia Reale (SRTM NASA: Varallo, Alagna & Monte Rosa)';
     }
 
     const destPos = new THREE.Vector3(targetX, 240.0, targetZ);
@@ -2336,9 +2336,9 @@ function animate() {
         scene.fog.color.copy(_animFinalFogCol);
         scene.background.copy(_animFinalFogCol);
 
-        // Clear panoramic view across all 4.8km concentric rings & walls (1950m .. 4100m), thickening smoothly inside the Mist Veil!
-        const baseNear = 1950.0 + (10000.0 - 1950.0) * altFactor;
-        const baseFar  = 4100.0 + (45000.0 - 4100.0) * altFactor;
+        // Zero fake fog at altitude: push fog out cleanly with altitude so Earth stays crystal-clear from ground to orbit!
+        const baseNear = 2400.0 + altAboveSea * 6.0;
+        const baseFar  = 5200.0 + altAboveSea * 14.0;
         scene.fog.near = THREE.MathUtils.lerp(baseNear, 16.0, mistImmerse);
         scene.fog.far  = THREE.MathUtils.lerp(baseFar, 155.0, mistImmerse);
 
@@ -3681,7 +3681,7 @@ function spawnEnvironmentObjects(scene, terrain) {
     function isArchitecturallyClear(wx, wz) {
         // Keep clear of the immediate player spawn terrace at Tigris & Euphrates Headwaters and Borgosesia landing terrace
         if (Math.hypot(wx - 14200.0, wz - (-13775.0)) < 14.0) return false;
-        if (Math.hypot(wx - 2950.0, wz - (-15650.0)) < 14.0) return false;
+        if (Math.hypot(wx - 2943.0, wz - (-16254.0)) < 14.0) return false;
 
         const ax = wx - (-10800.0);
         const az = wz - (-10600.0);
@@ -3727,12 +3727,12 @@ function spawnEnvironmentObjects(scene, terrain) {
     function sampleAtlantisPoint(maxR, includeBorgosesia = false) {
         const roll = Math.random();
         if (includeBorgosesia && roll < 0.24) {
-            // Valsesia — Borgosesia -> Varallo -> Alagna & Monte Fenera / Monte Rosa slopes (Piemonte, Italy)
-            const rad = Math.sqrt(Math.random()) * Math.min(maxR * 0.95, 2200.0);
+            // Real Valsesia SRTM footprint — Borgosesia -> Varallo -> Alagna & Monte Rosa slopes
+            const rad = Math.sqrt(Math.random()) * Math.min(maxR * 0.80, 1750.0);
             const ang = Math.random() * Math.PI * 2.0;
             return {
-                wx: 2550.0 + Math.cos(ang) * rad,
-                wz: -16150.0 + Math.sin(ang) * rad
+                wx: 2350.0 + Math.cos(ang) * rad,
+                wz: -16850.0 + Math.sin(ang) * rad
             };
         }
         if (roll < (includeBorgosesia ? 0.62 : 0.48)) {

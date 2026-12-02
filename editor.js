@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { Water } from "three/addons/objects/Water.js";
 import { Sky } from "three/addons/objects/Sky.js";
-import { VoxelTerrain } from "./marching_cubes.js?v=0.219";
-import { createAtlantisCapital } from "./atlantis_capital.js?v=0.219";
-import { WorldRealismSystem } from "./world_realism.js?v=0.219";
-import { OrbitalPlanetSystem } from "./orbital_planet.js?v=0.219";
+import { VoxelTerrain } from "./marching_cubes.js?v=0.220";
+import { createAtlantisCapital } from "./atlantis_capital.js?v=0.220";
+import { WorldRealismSystem } from "./world_realism.js?v=0.220";
+import { OrbitalPlanetSystem } from "./orbital_planet.js?v=0.220";
 
 // ==========================================
 // EDITOR GAMEPLAY STATE & GLOBALS
@@ -980,8 +980,8 @@ window.teleportEditorToRegion = function(regionKey) {
             label: "👑 CLEITO — CAPITALE DI ATLANTIDE (Centro Oceano Atlantico)"
         },
         borgosesia: {
-            x: 2950.0, y: 174.0, z: -15650.0, yaw: 0.22, pitch: -0.18,
-            label: "🌲 BORGOSESIA — VALSESIA, VARALLO, ALAGNA & MONTE ROSA (Piemonte, Italia)"
+            x: 2943.0, y: 176.0, z: -16254.0, yaw: 0.22, pitch: -0.18,
+            label: "🌲 BORGOSESIA — VALSESIA REALE (SRTM NASA: Varallo, Alagna & Monte Rosa)"
         }
     };
     const dest = destinations[regionKey] || destinations.tigris;
@@ -1856,9 +1856,9 @@ let compassPoiEls = [];
 const EDITOR_COMPASS_POIS = [
     { key: "tigris",     icon: "🔥", label: "Tigri/Eufrate", x: 14200.0,  z: -13775.0 },
     { key: "ararat",     icon: "🏔️", label: "M. Ararat",     x: 14755.0,  z: -14325.0 },
-    { key: "borgosesia", icon: "🌲", label: "Borgosesia",    x: 2950.0,   z: -15650.0 },
-    { key: "varallo",    icon: "⛪", label: "Varallo",       x: 2797.0,   z: -16946.0 },
-    { key: "alagna",     icon: "🏔️", label: "Alagna/M.Rosa", x: -235.0,   z: -17437.0 },
+    { key: "borgosesia", icon: "🌲", label: "Borgosesia",    x: 2943.0,   z: -16254.0 },
+    { key: "varallo",    icon: "⛪", label: "Varallo",       x: 2857.0,   z: -17003.0 },
+    { key: "alagna",     icon: "🏔️", label: "Alagna/M.Rosa", x: 1151.0,   z: -17286.0 },
     { key: "gibraltar",  icon: "🏛️", label: "Gibilterra",    x: -2100.0,  z: -12520.0 },
     { key: "atlantis",   icon: "👑", label: "Atlantide",     x: -10800.0, z: -10600.0 }
 ];

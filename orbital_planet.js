@@ -243,31 +243,31 @@ export class OrbitalPlanetSystem {
         this.scene.add(this.moonMesh);
     }
 
-    // Updates globe alignment, opacity, Moon position, and returns multi-stage orbital state
+    // Updates globe alignment, opacity, Moon position, and returns seamless real-Earth zoom-out state
     update(delta, cameraPos, sunDir) {
         const altAboveSea = cameraPos.y - this.seaLevelY;
 
-        // Stage 1 (Troposphere < 650m): completely hidden (0% GPU cost on ground)
-        if (altAboveSea < 650.0) {
+        // Visible right from 180m altitude beyond the local 3D voxel horizon -> seamless continuous Earth with ZERO fog tricks!
+        if (altAboveSea < 180.0) {
             this.globeMesh.visible = false;
             this.haloMesh.visible = false;
             this.moonMesh.visible = false;
             return { orbitalBlend: 0.0, hideLocalWorld: false };
         }
 
-        // Stage 2 -> Stage 3 (650m .. 3400m): gentle, progressive fade-in of NASA Earth beyond the local horizon
-        const rawBlend = Math.min(1.0, Math.max(0.0, (altAboveSea - 650.0) / 2750.0));
+        // Smooth opacity ramp (180m .. 1100m) so distant real Earth continents appear seamlessly behind the local horizon
+        const rawBlend = Math.min(1.0, Math.max(0.0, (altAboveSea - 180.0) / 920.0));
         const orbitalBlend = rawBlend * rawBlend * (3.0 - 2.0 * rawBlend);
 
-        // Hide local voxel terrain only in Stratosphere (> 4600m) AFTER the NASA globe has sealed seamlessly beneath you!
-        const hideLocalWorld = (altAboveSea > 4600.0);
+        // Hide local 3D voxel chunks cleanly once high enough (2600m) that the real NASA Earth globe directly matches scale
+        const hideLocalWorld = (altAboveSea > 2600.0);
 
         // Keep globe tangent directly underneath the camera at (cameraPos.x, 120.0, cameraPos.z)
-        const centerY = this.seaLevelY - this.planetRadius - (hideLocalWorld ? 0.0 : 18.0);
+        const centerY = this.seaLevelY - this.planetRadius - (hideLocalWorld ? 0.0 : 28.0);
         this.globeMesh.position.set(cameraPos.x, centerY, cameraPos.z);
         this.haloMesh.position.set(cameraPos.x, centerY, cameraPos.z);
 
-        // Position the 3D Moon in deep space (appears progressively in Mesosphere / Low Orbit > 7000m)
+        // Position the 3D Moon in deep space (appears progressively in Mesosphere / Low Orbit > 6500m)
         this.moonMesh.position.set(cameraPos.x + 34000.0, centerY + 32000.0, cameraPos.z - 42000.0);
         this.moonMesh.rotation.y += delta * 0.01;
         this.moonMesh.visible = (altAboveSea > 6500.0);
@@ -292,12 +292,12 @@ export class OrbitalPlanetSystem {
         this.uniforms.uOpacity.value = orbitalBlend;
         this.uniforms.uCameraPos.value.copy(cameraPos);
 
-        // Close the inner hole smoothly between 2200m and 4500m so the NASA globe seals smoothly under you before local world hides
-        const holeFade = 1.0 - Math.min(1.0, Math.max(0.0, (altAboveSea - 2200.0) / 2300.0));
-        this.uniforms.uInnerHoleRadius.value = hideLocalWorld ? 0.0 : (3500.0 * holeFade);
+        // Close the inner circular hole smoothly between 1200m and 2500m so the NASA globe seals completely under the camera
+        const holeFade = 1.0 - Math.min(1.0, Math.max(0.0, (altAboveSea - 1200.0) / 1300.0));
+        this.uniforms.uInnerHoleRadius.value = hideLocalWorld ? 0.0 : (3200.0 * holeFade);
 
         this.globeMesh.visible = true;
-        this.haloMesh.visible = (altAboveSea > 2600.0);
+        this.haloMesh.visible = (altAboveSea > 2200.0);
 
         return { orbitalBlend, hideLocalWorld };
     }

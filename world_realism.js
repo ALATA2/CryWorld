@@ -22,9 +22,9 @@ export class WorldRealismSystem {
         this.windTimeUniform = { value: 0.0 };
 
         // 5-Minute (300 seconds) Full 24h Day/Night Cycle
-        // timeOfDayHours in [0, 24): starts at 15.6h (3:36 PM — warm golden afternoon approaching sunset)
+        // timeOfDayHours in [0, 24): starts at 11.4h (11:24 AM — bright crisp sunlight illuminating all Alpine valleys & peaks)
         this.dayCycleDurationSec = 300.0;
-        this.timeOfDayHours = 15.6;
+        this.timeOfDayHours = 11.4;
         this.elapsedTime = 0.0;
 
         // Reusable color objects for zero-GC sky/fog interpolation

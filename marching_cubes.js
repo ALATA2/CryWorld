@@ -7,7 +7,12 @@ import {
     VALSESIA_WORLD_Z_MIN,
     VALSESIA_WORLD_Z_MAX,
     getValsesiaDemArray
-} from './valsesia_dem.js?v=0.219';
+} from './valsesia_dem.js?v=0.220';
+import {
+    EARTH_DEM_W,
+    EARTH_DEM_H,
+    getGlobalEarthDem
+} from './earth_global_dem.js?v=0.220';
 
 // ==========================================
 // PERLIN NOISE GENERATOR
@@ -685,7 +690,7 @@ export class VoxelTerrain {
         // Planetary Earth-like Generation Variables (Fully Configurable — Lunar-Scale Globe R = 1800 km)
         this.atlantisCenter   = { x: -10800.0, z: -10600.0 }; // Center of the North Atlantic Ocean
         this.tigrisSpawn      = { x:  14200.0, z: -13800.0 }; // Headwaters of the Tigris & Euphrates (Armenian Highland / Mount Ararat)
-        this.borgosesiaCenter = { x:   2950.0, z: -15650.0 }; // Borgosesia — Valsesia (45.7169°N, 8.2764°E), Varallo, Alagna & Monte Rosa
+        this.borgosesiaCenter = { x:   2943.0, z: -16254.0 }; // Borgosesia — Valsesia (45.7169°N, 8.2764°E) on REAL Earth!
         this.planetaryConfig = {
             planetRadiusKm: 1800,           // Planet radius in kilometers (Lunar scale!)
             equatorZ: 0,                    // Z-coordinate of Equator
@@ -852,14 +857,13 @@ export class VoxelTerrain {
                      vec3 duneScrubCol = mix(vec3(0.22, 0.29, 0.075), vegCol, 0.68);
                      vec3 sandToScrub  = mix(sandCol, duneScrubCol, clamp(scrubBlend * 0.78 + tuftPatches * 0.55, 0.0, 1.0));
 
-                     // Stage B: Pioneer dune scrub -> full lush emerald tropical/fertile canopy turf across Cleito, Mesopotamia & Borgosesia!
+                     // Stage B: Pioneer dune scrub -> lush emerald canopy turf ONLY in tropical Cleito & Mesopotamia (Alps keep natural biome colors!)
                      float fullVegBlend = smoothstep(123.2, 128.2, effCoastalY);
                      float inCleito = 1.0 - smoothstep(4600.0, 5200.0, rAtlantis);
                      float inMesopotamia = (1.0 - smoothstep(3800.0, 4800.0, rTigris)) * (1.0 - smoothstep(178.0, 198.0, wy));
-                     float inBorgosesia = (1.0 - smoothstep(2600.0, 3300.0, rBorgosesia)) * (1.0 - smoothstep(178.0, 198.0, wy));
-                     float isTropicalOrForest = smoothstep(0.04, 0.24, diffuseColor.g - diffuseColor.r * 0.65);
-                     float coastalTropical = max(max(inCleito, max(inMesopotamia, inBorgosesia)), max(isTropicalOrForest, 1.0 - smoothstep(127.0, 136.0, wy)));
-                     vec3 inlandSurface = mix(diffuseColor.rgb * (0.85 + 0.30 * nMed), vegCol, coastalTropical * 0.96);
+                     float isTropicalOrForest = smoothstep(0.04, 0.24, diffuseColor.g - diffuseColor.r * 0.65) * (1.0 - smoothstep(155.0, 175.0, wy));
+                     float coastalTropical = max(max(inCleito, inMesopotamia), isTropicalOrForest * 0.65);
+                     vec3 inlandSurface = mix(diffuseColor.rgb * (0.90 + 0.22 * nMed), vegCol, coastalTropical * 0.92);
 
                      vec3 organicGround = mix(sandToScrub, inlandSurface, fullVegBlend);
                      diffuseColor.rgb = mix(organicGround, rockCol, rockMask);
@@ -973,189 +977,48 @@ export class VoxelTerrain {
     }
 
     // =========================================================
-    // FAST O(1) PRECOMPUTED EARTH ALTIMETRY & BATHYMETRY RASTER
-    // Precomputes a 1024x512 Float32Array (4 MB) in < 8 ms at startup
-    // so runtime continental queries take < 5 nanoseconds (4 array reads)!
+    // 100% REAL PLANET EARTH GLOBAL ELEVATION & BATHYMETRY RASTER
+    // Loaded directly from NASA ETOPO/SRTM global elevation (512x256)
+    // Every continent, Italy, Alps, Mediterranean, Africa, Americas, Asia
+    // matches the NASA Blue Marble from space pixel-for-pixel!
     // =========================================================
     initEarthMapGrid() {
-        const W = 1024;
-        const H = 512;
+        const W = EARTH_DEM_W; // 512
+        const H = EARTH_DEM_H; // 256
         this.earthGridW = W;
         this.earthGridH = H;
         this.earthWeightGrid = new Float32Array(W * H);
         this.earthHillGrid = new Float32Array(W * H);
 
-        // Smooth Gaussian / Elliptical blob helper in normalized map coords (nx in [-1, 1], nz in [-1, 1])
-        const evalBlob = (nx, nz, cx, cz, rx, rz, rotRad = 0.0) => {
-            const dx = nx - cx;
-            const dz = nz - cz;
-            let ux = dx;
-            let uz = dz;
-            if (rotRad !== 0.0) {
-                const c = Math.cos(rotRad);
-                const s = Math.sin(rotRad);
-                ux = dx * c - dz * s;
-                uz = dx * s + dz * c;
-            }
-            const q = (ux * ux) / (rx * rx) + (uz * uz) / (rz * rz);
-            if (q >= 1.0) return 0.0;
-            const t = 1.0 - q;
-            return t * t * (3.0 - 2.0 * t);
-        };
-
-        // Continent definitions in normalized planetary coordinates:
-        // nx = worldX / 64000 (-1.0 = -64km West, 0.0 = Prime Meridian, +1.0 = +64km East)
-        // nz = worldZ / 32000 (-1.0 = North Pole, 0.0 = Equator, +1.0 = South Pole)
-        // Note: Atlantic Ocean is centered around nx = -0.17 (worldX = -10,800m, worldZ = -10,600m -> Cleito / Atlantis!)
-        //       Tigris & Euphrates Headwaters are at nx = +0.222, nz = -0.431 (worldX = +14,200m, worldZ = -13,800m!)
-        const landmassBlobs = [
-            // NORTH AMERICA
-            { cx: -0.62, cz: -0.52, rx: 0.24, rz: 0.25, rot:  0.22, w: 1.00, h: 10.5 },
-            { cx: -0.50, cz: -0.34, rx: 0.13, rz: 0.14, rot:  0.40, w: 0.95, h:  8.5 },
-            { cx: -0.44, cz: -0.22, rx: 0.07, rz: 0.10, rot:  0.55, w: 0.90, h:  7.5 }, // Central America
-            { cx: -0.34, cz: -0.76, rx: 0.12, rz: 0.14, rot: -0.18, w: 1.00, h: 16.0 }, // Greenland
-            // SOUTH AMERICA
-            { cx: -0.36, cz:  0.12, rx: 0.14, rz: 0.22, rot:  0.15, w: 1.00, h:  9.5 },
-            { cx: -0.38, cz:  0.38, rx: 0.09, rz: 0.24, rot: -0.12, w: 0.98, h: 10.0 },
-            // EUROPE & SCANDINAVIA & IBERIA
-            { cx: -0.02, cz: -0.45, rx: 0.06, rz: 0.06, rot:  0.05, w: 0.98, h:  9.5 }, // Iberia (North of Gibraltar)
-            { cx:  0.07, cz: -0.54, rx: 0.14, rz: 0.11, rot: -0.08, w: 1.00, h:  9.0 }, // Western & Central Europe
-            { cx:  0.048, cz: -0.490, rx: 0.085, rz: 0.068, rot: 0.04, w: 1.00, h: 9.5 }, // Northern Italy, Piedmont / Valsesia & Pianura Padana (landlocked!)
-            { cx:  0.055, cz: -0.425, rx: 0.032, rz: 0.055, rot: 0.35, w: 0.96, h: 9.5 }, // Central & Southern Italy Peninsula
-            { cx:  0.11, cz: -0.44, rx: 0.04, rz: 0.05, rot:  0.10, w: 0.96, h: 10.5 }, // Greece & Balkans
-            { cx:  0.09, cz: -0.68, rx: 0.11, rz: 0.10, rot:  0.25, w: 0.98, h: 12.5 }, // Scandinavia
-            { cx:  0.22, cz: -0.58, rx: 0.18, rz: 0.14, rot:  0.00, w: 1.00, h:  8.5 }, // Eastern Europe / Russia
-            // AFRICA (North Africa / Sahara / East & South Africa / Madagascar)
-            { cx:  0.04, cz: -0.26, rx: 0.14, rz: 0.14, rot:  0.04, w: 1.00, h:  9.5 }, // Sahara & Atlas (South of Gibraltar)
-            { cx:  0.12, cz: -0.04, rx: 0.12, rz: 0.18, rot: -0.05, w: 1.00, h:  9.0 }, // Central Africa
-            { cx:  0.14, cz:  0.22, rx: 0.09, rz: 0.18, rot:  0.08, w: 0.98, h: 10.5 }, // Southern Africa
-            { cx:  0.25, cz:  0.24, rx: 0.03, rz: 0.07, rot:  0.20, w: 0.92, h:  9.5 }, // Madagascar
-            // ANATOLIA, ARMENIAN HIGHLAND, MESOPOTAMIA & ARABIA
-            { cx:  0.19, cz: -0.44, rx: 0.07, rz: 0.05, rot:  0.02, w: 1.00, h: 12.5 }, // Anatolia & Taurus
-            { cx:  0.23, cz: -0.43, rx: 0.08, rz: 0.07, rot: -0.10, w: 1.00, h: 13.0 }, // Armenian Highland & Mesopotamia
-            { cx:  0.23, cz: -0.28, rx: 0.08, rz: 0.11, rot:  0.22, w: 0.98, h:  9.5 }, // Arabian Peninsula
-            // ASIA, SIBERIA, INDIA, INDOCHINA & JAPAN
-            { cx:  0.48, cz: -0.54, rx: 0.28, rz: 0.18, rot:  0.04, w: 1.00, h: 10.0 }, // Siberia & Central Asia
-            { cx:  0.46, cz: -0.36, rx: 0.22, rz: 0.16, rot: -0.06, w: 1.00, h: 13.5 }, // Tibet & East Asia
-            { cx:  0.39, cz: -0.20, rx: 0.08, rz: 0.13, rot:  0.05, w: 0.98, h:  9.5 }, // India Subcontinent
-            { cx:  0.54, cz: -0.18, rx: 0.09, rz: 0.12, rot:  0.28, w: 0.95, h:  9.0 }, // Indochina
-            { cx:  0.71, cz: -0.42, rx: 0.04, rz: 0.09, rot:  0.35, w: 0.92, h: 11.5 }, // Japan Archipelago
-            // INDONESIA & AUSTRALIA & NEW ZEALAND
-            { cx:  0.58, cz:  0.02, rx: 0.14, rz: 0.06, rot:  0.12, w: 0.88, h:  8.5 }, // Maritime SE Asia
-            { cx:  0.64, cz:  0.28, rx: 0.14, rz: 0.12, rot: -0.08, w: 1.00, h:  9.0 }, // Australia
-            { cx:  0.82, cz:  0.46, rx: 0.04, rz: 0.07, rot:  0.40, w: 0.92, h: 12.0 }, // New Zealand
-            // ANTARCTICA
-            { cx:  0.00, cz:  0.90, rx: 0.95, rz: 0.16, rot:  0.00, w: 1.00, h: 18.5 }  // Antarctic Ice Continent
-        ];
-
-        // Major Earth Mountain Chains (smooth, broad, realistic domes — never spiky)
-        const mountainBlobs = [
-            { cx: -0.66, cz: -0.48, rx: 0.07, rz: 0.22, rot:  0.25, h: 16.0 }, // Rocky Mountains
-            { cx: -0.41, cz:  0.22, rx: 0.04, rz: 0.32, rot:  0.06, h: 19.0 }, // Andes Cordillera
-            { cx: -0.01, cz: -0.35, rx: 0.06, rz: 0.03, rot: -0.15, h: 12.0 }, // Atlas Mountains
-            { cx:  0.05, cz: -0.49, rx: 0.06, rz: 0.03, rot: -0.10, h: 16.5 }, // European Alps
-            { cx:  0.22, cz: -0.45, rx: 0.06, rz: 0.04, rot:  0.12, h: 15.0 }, // Taurus, Caucasus & Ararat Massif
-            { cx:  0.26, cz: -0.37, rx: 0.05, rz: 0.06, rot:  0.35, h: 13.5 }, // Zagros Mountains
-            { cx:  0.43, cz: -0.33, rx: 0.12, rz: 0.06, rot: -0.12, h: 24.0 }, // Himalayas & Tibetan Plateau
-            { cx:  0.16, cz:  0.04, rx: 0.04, rz: 0.12, rot:  0.05, h: 13.0 }  // East African Rift Highlands
-        ];
-
-        // Sea & Strait Carves (guarantees navigable Straits of Gibraltar, Mediterranean, Black Sea, Red Sea, Persian Gulf)
-        const seaCarves = [
-            // Strait of Gibraltar / Pillars of Heracles (worldX = -2100m, worldZ = -12750m -> nx = -0.033, nz = -0.398)
-            { cx: -0.033, cz: -0.398, rx: 0.035, rz: 0.022, rot: 0.0, c: 1.0 },
-            // Western & Central Mediterranean Basin (kept well South of Northern Italy / Pianura Padana!)
-            { cx:  0.025, cz: -0.372, rx: 0.062, rz: 0.032, rot: 0.05, c: 1.0 },
-            // Eastern Mediterranean Basin (Levant / Cyprus / Crete)
-            { cx:  0.115, cz: -0.392, rx: 0.068, rz: 0.040, rot: -0.04, c: 1.0 },
-            // Black Sea (North of Anatolia)
-            { cx:  0.195, cz: -0.495, rx: 0.052, rz: 0.028, rot: 0.02, c: 1.0 },
-            // Red Sea (between Egypt and Arabia)
-            { cx:  0.182, cz: -0.255, rx: 0.022, rz: 0.085, rot: 0.26, c: 1.0 },
-            // Persian Gulf (Southeast of Mesopotamia, nx = 0.255, nz = -0.320)
-            { cx:  0.258, cz: -0.318, rx: 0.036, rz: 0.038, rot: 0.32, c: 1.0 },
-            // Mid-Atlantic Ocean Basin (keeps Cleito/Atlantis & Surrounding Islands in pure open Atlantic Ocean!)
-            { cx: -0.169, cz: -0.331, rx: 0.115, rz: 0.135, rot: 0.0, c: 1.0 }
-        ];
+        const rawDem = getGlobalEarthDem();
 
         for (let iz = 0; iz < H; iz++) {
             const nz = (iz / (H - 1)) * 2.0 - 1.0; // -1.0 (North Pole) .. +1.0 (South Pole)
             const worldZ = nz * 32000.0;
-            const lat = Math.abs(nz);
 
             for (let ix = 0; ix < W; ix++) {
-                const nx = (ix / W) * 2.0 - 1.0; // -1.0 .. +1.0 (360° West-East)
+                const idx = iz * W + ix;
+                const b = rawDem[idx];
+                const nx = (ix / W) * 2.0 - 1.0;
                 const worldX = nx * 64000.0;
-
-                // Fractal coastline perturbation (periodic/smooth)
-                const coastN1 = this.noise.noise2d(worldX * 0.00018, worldZ * 0.00018) * 0.028;
-                const coastN2 = this.noise.noise2d(worldX * 0.00055, worldZ * 0.00055) * 0.010;
-                const qx = nx + coastN1 + coastN2;
-                const qz = nz + coastN1 * 0.8 - coastN2;
-
-                let rawLand = 0.0;
-                let baseHill = 0.0;
-
-                for (let b = 0; b < landmassBlobs.length; b++) {
-                    const lb = landmassBlobs[b];
-                    const w = evalBlob(qx, qz, lb.cx, lb.cz, lb.rx, lb.rz, lb.rot);
-                    if (w > 0.0) {
-                        const contribW = w * lb.w;
-                        if (contribW > rawLand) rawLand = contribW;
-                        baseHill = Math.max(baseHill, w * lb.h);
-                    }
-                }
-
-                // Carve seas & straits
-                let seaCarve = 0.0;
-                for (let s = 0; s < seaCarves.length; s++) {
-                    const sc = seaCarves[s];
-                    const cw = evalBlob(nx + coastN2 * 0.4, nz + coastN2 * 0.4, sc.cx, sc.cz, sc.rx, sc.rz, sc.rot);
-                    if (cw * sc.c > seaCarve) seaCarve = cw * sc.c;
-                }
-                rawLand *= (1.0 - seaCarve);
-
-                // Carve Major World Rivers (Nile River & Amazon River)
-                // Nile River flowing south-to-north along nx ≈ 0.148, nz ∈ [-0.36, -0.05]
-                if (nz > -0.37 && nz < -0.04 && Math.abs(nx - 0.148) < 0.018) {
-                    const nileMeander = Math.sin(nz * 45.0) * 0.0035;
-                    const dNile = Math.abs((nx - 0.148) - nileMeander);
-                    if (dNile < 0.009) {
-                        const nCarve = 0.5 + 0.5 * Math.cos((dNile / 0.009) * Math.PI);
-                        rawLand *= (1.0 - 0.55 * nCarve);
-                        baseHill *= (1.0 - 0.75 * nCarve);
-                    }
-                }
 
                 let weight = 0.0;
                 let hill = 0.0;
 
-                if (rawLand > 0.12) {
-                    const shoreT = Math.min(1.0, (rawLand - 0.12) / 0.18);
-                    const smoothShore = shoreT * shoreT * (3.0 - 2.0 * shoreT);
-                    weight = Math.min(1.0, smoothShore * 1.15);
-
-                    const roll = (0.5 + 0.5 * this.noise.noise2d(worldX * 0.0008, worldZ * 0.0008)) * 3.5;
-                    hill = 4.2 * smoothShore + (baseHill + roll) * Math.pow(smoothShore, 1.35);
-
-                    // Add smooth continental mountain chains
-                    for (let m = 0; m < mountainBlobs.length; m++) {
-                        const mb = mountainBlobs[m];
-                        const mw = evalBlob(qx, qz, mb.cx, mb.cz, mb.rx, mb.rz, mb.rot);
-                        if (mw > 0.0) {
-                            const ridgeMod = 0.72 + 0.28 * this.noise.noise2d(worldX * 0.0012, worldZ * 0.0012);
-                            hill += mw * mb.h * ridgeMod * smoothShore;
-                        }
-                    }
-
-                    // Polar ice sheet dome
-                    if (lat > 0.76) {
-                        const polarT = Math.min(1.0, (lat - 0.76) / 0.24);
-                        hill += polarT * polarT * 14.0 * smoothShore;
-                    }
+                if (b >= 16) {
+                    // Real continental land (elev 0m .. 6200m)
+                    const realElevM = ((b - 16) / 239.0) * 6200.0;
+                    weight = 0.96;
+                    const roll = (0.5 + 0.5 * this.noise.noise2d(worldX * 0.0009, worldZ * 0.0009)) * 1.4;
+                    // Smooth coastal plain (hill ~5.8 -> Y ~125m) rising to Himalayas/Alps/Andes (hill ~54 -> Y ~270m)
+                    hill = 5.6 + Math.pow(realElevM / 6200.0, 0.82) * 48.0 + roll;
+                } else if (b > 0) {
+                    // Real shallow continental shelf (-180m .. 0m)
+                    const shelfT = b / 15.0;
+                    weight = 0.25 + shelfT * 0.52;
+                    hill = 2.0 + shelfT * 2.8;
                 }
 
-                const idx = iz * W + ix;
                 this.earthWeightGrid[idx] = weight;
                 this.earthHillGrid[idx] = hill;
             }
@@ -1390,9 +1253,9 @@ export class VoxelTerrain {
         // Map real elevation [220m .. 4500m] -> CryWorld hill voxels [5.8 .. 55.5] (Y = 126m .. 274m)
         let hill = (5.8 + Math.max(0.0, (realElevM - 220.0) / 4280.0) * 49.5 + microDetail) * sEdge;
 
-        // Real Lago d'Orta: exact flat lake basin at ~285m real altitude in the eastern Cusio sector (wx > 3500, wz < -15750)
+        // Real Lago d'Orta: exact flat lake basin at ~285m real altitude in the eastern Cusio sector (wx > 3250, wz < -16250)
         let carve = 0.0;
-        if (wx > 3480.0 && wx < 4480.0 && wz > -18150.0 && wz < -15750.0 && realElevM < 296.0) {
+        if (wx > 3250.0 && wx < 3850.0 && wz > -17650.0 && wz < -16250.0 && realElevM < 296.0) {
             carve = Math.max(0.0, Math.min(1.0, (296.0 - realElevM) / 10.0)) * sEdge;
             if (carve > 0.0) {
                 weight = weight * (1.0 - carve) + 0.72 * carve;
@@ -1585,34 +1448,34 @@ export class VoxelTerrain {
             return _tempBiomeInfo;
         }
 
-        // 3. REAL VALSESIA (NASA SRTM DEM: Borgosesia 2950,-15650 | Varallo 2797,-16946 | Alagna -235,-17437 | Monte Rosa -905,-18562 | Lago d'Orta 4066,-16882)
+        // 3. REAL VALSESIA (NASA SRTM DEM anchored at Borgosesia 2943,-16254 | Varallo 2857,-17003 | Alagna 1151,-17286 | Monte Rosa 775,-17936 | Lago d'Orta 3571,-16966)
         if (worldX >= VALSESIA_WORLD_X_MIN && worldX <= VALSESIA_WORLD_X_MAX && worldZ >= VALSESIA_WORLD_Z_MIN && worldZ <= VALSESIA_WORLD_Z_MAX) {
-            if (wy <= 122.4 && worldX > 3450.0) {
+            if (wy <= 122.4 && worldX > 3250.0) {
                 _tempBiomeInfo.type = 'lagoon_atoll';
                 _tempBiomeInfo.name = '🏞️ LAGO D\'ORTA (CUSIO — PIEMONTE)';
                 return _tempBiomeInfo;
             }
-            if (wy >= 198.0) {
+            if (wy >= 186.0) {
                 _tempBiomeInfo.type = 'summit_glacier';
-                _tempBiomeInfo.name = (Math.hypot(worldX - (-905.0), worldZ - (-18562.0)) < 1650.0)
+                _tempBiomeInfo.name = (Math.hypot(worldX - 775.0, worldZ - (-17936.0)) < 1100.0)
                     ? '🏔️ MASSICCIO DEL MONTE ROSA — PUNTA DUFOUR / CAPANNA MARGHERITA'
                     : '🏔️ ALTE VETTE DELLE ALPI VALSESIANE (GHIACCIAI)';
                 _tempBiomeInfo.isGlacier = true;
                 return _tempBiomeInfo;
             }
-            if (Math.hypot(worldX - (-235.0), worldZ - (-17437.0)) < 420.0) {
+            if (Math.hypot(worldX - 1151.0, worldZ - (-17286.0)) < 280.0) {
                 _tempBiomeInfo.type = 'alpine';
                 _tempBiomeInfo.name = '🏔️ ALAGNA VALSESIA — ALTA VALLE (45.85°N 7.94°E)';
                 _tempBiomeInfo.isAlpine = true;
                 return _tempBiomeInfo;
             }
-            if (Math.hypot(worldX - 2797.0, worldZ - (-16946.0)) < 420.0) {
+            if (Math.hypot(worldX - 2857.0, worldZ - (-17003.0)) < 280.0) {
                 _tempBiomeInfo.type = 'alpine';
                 _tempBiomeInfo.name = '⛪ VARALLO & SACRO MONTE — CENTRO VALSESIA (45.81°N 8.26°E)';
                 _tempBiomeInfo.isAlpine = true;
                 return _tempBiomeInfo;
             }
-            if (Math.hypot(worldX - 2950.0, worldZ - (-15650.0)) < 440.0) {
+            if (Math.hypot(worldX - 2943.0, worldZ - (-16254.0)) < 320.0) {
                 _tempBiomeInfo.type = 'alpine';
                 _tempBiomeInfo.name = '🌲 BORGOSESIA — PORTA DELLA VALSESIA (45.72°N 8.28°E)';
                 _tempBiomeInfo.isAlpine = true;
