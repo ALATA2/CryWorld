@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { VoxelTerrain } from './marching_cubes.js?v=0.218';
-import { WaterSystem } from './water_system.js?v=0.218';
-import { createAtlantisCapital } from './atlantis_capital.js?v=0.218';
-import { WorldRealismSystem } from './world_realism.js?v=0.218';
-import { OrbitalPlanetSystem } from './orbital_planet.js?v=0.218';
+import { VoxelTerrain } from './marching_cubes.js?v=0.219';
+import { WaterSystem } from './water_system.js?v=0.219';
+import { createAtlantisCapital } from './atlantis_capital.js?v=0.219';
+import { WorldRealismSystem } from './world_realism.js?v=0.219';
+import { OrbitalPlanetSystem } from './orbital_planet.js?v=0.219';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ==========================================
@@ -1741,6 +1741,8 @@ function handleTerrainInteraction() {
 
 // Zero-GC reusable color objects for animate() loop
 const _animSpaceColor = new THREE.Color(0x000002);
+const _animStratoTop = new THREE.Color(0x041845);
+const _animStratoBot = new THREE.Color(0x1f5ea8);
 const _animDefaultTop = new THREE.Color(0x0078d7);
 const _animDefaultBot = new THREE.Color(0x8ce3ff);
 const _animSkyTop = new THREE.Color();
@@ -1834,9 +1836,18 @@ function animate() {
 
         const isMoving = keyStates.KeyW || keyStates.KeyS || keyStates.KeyA || keyStates.KeyD;
 
-        // Smooth altitude-based orbital flight speed boost (1x on ground -> up to 22x in high orbit so you can fly to space in seconds!)
+        // Smooth multi-stage orbital flight speed curve (1x in Troposphere -> 3x High Troposphere -> 9x Stratosphere -> 16x Deep Space)
         const altAboveSeaFly = Math.max(0.0, camera.position.y - 120.0);
-        const orbitalSpeedMult = isFlying ? (1.0 + Math.min(22.0, Math.max(0.0, (altAboveSeaFly - 180.0) / 650.0))) : 1.0;
+        let orbitalSpeedMult = 1.0;
+        if (isFlying && altAboveSeaFly > 500.0) {
+            if (altAboveSeaFly < 3000.0) {
+                orbitalSpeedMult = 1.0 + ((altAboveSeaFly - 500.0) / 2500.0) * 2.0; // 1x -> 3x
+            } else if (altAboveSeaFly < 12000.0) {
+                orbitalSpeedMult = 3.0 + ((altAboveSeaFly - 3000.0) / 9000.0) * 6.0; // 3x -> 9x
+            } else {
+                orbitalSpeedMult = 9.0 + Math.min(9.0, ((altAboveSeaFly - 12000.0) / 25000.0) * 9.0); // 9x -> 18x
+            }
+        }
 
         // Jump execution or swim/fly upwards
         if (keyStates.Space) {
@@ -2233,19 +2244,16 @@ function animate() {
     const isLookingFromBelow = (camera.position.y < localWaterAtCamera);
     const depthFactor = Math.min(Math.max((localWaterAtCamera - camera.position.y) / 80.0, 0.0), 1.0);
     
-    // Altitude-based aerial perspective (flying into orbit)
-    const altitude = camera.position.y;
-    let altFactor = 0.0;
-    let orbitStars = 0.0;
-
-    if (altitude > 180.0) {
-        // Smooth transition to black space from 180m up to 1100m (1.1km)
-        altFactor = Math.min(Math.max((altitude - 180.0) / 920.0, 0.0), 1.0);
-    }
-    if (altitude > 350.0) {
-        // Crisp stars fade in progressively from 350m up to 1100m (1.1km)
-        orbitStars = Math.min(Math.max((altitude - 350.0) / 750.0, 0.0), 1.0);
-    }
+    // 5-Stage Progressive Atmospheric Ascent (Troposphere -> High Troposphere -> Stratosphere -> Mesosphere -> Deep Space)
+    const altAboveSea = Math.max(0.0, camera.position.y - 120.0);
+    // Stage 2: Upper Troposphere / Stratosphere blue deepening (1.2 km .. 5.5 km)
+    const stratoFactor = Math.min(1.0, Math.max(0.0, (altAboveSea - 1200.0) / 4300.0));
+    // Stage 3-4: Stratosphere -> Deep Black Space (5.0 km .. 15.0 km)
+    const altFactor = Math.min(1.0, Math.max(0.0, (altAboveSea - 5000.0) / 10000.0));
+    // Stage 4: Stars fade in smoothly in upper Stratosphere / Mesosphere (6.5 km .. 15.5 km)
+    const orbitStars = Math.min(1.0, Math.max(0.0, (altAboveSea - 6500.0) / 9000.0));
+    // Cloud dome fades out smoothly as you climb above the cloud deck (1.8 km .. 4.2 km)
+    const cloudSpaceFade = Math.min(1.0, Math.max(0.0, (altAboveSea - 1800.0) / 2400.0));
 
     const skyTopColor = worldRealism ? worldRealism.currentTopColor : _animDefaultTop;
     const skyBottomColor = worldRealism ? worldRealism.currentBottomColor : _animDefaultBot;
@@ -2253,9 +2261,9 @@ function animate() {
     const nightFactor = worldRealism ? worldRealism.currentNightFactor : 0.0;
     const starIntensity = Math.max(orbitStars, nightStars);
  
-    // Interpolate sky colors based on altitude (zero per-frame GC allocations)
-    _animSkyTop.copy(skyTopColor).lerp(_animSpaceColor, altFactor);
-    _animSkyBot.copy(skyBottomColor).lerp(_animSpaceColor, altFactor);
+    // Multi-stage sky color interpolation: Azure Day -> Deep Stratospheric Cobalt -> Pure Black Space (zero abrupt jump!)
+    _animSkyTop.copy(skyTopColor).lerp(_animStratoTop, stratoFactor).lerp(_animSpaceColor, altFactor);
+    _animSkyBot.copy(skyBottomColor).lerp(_animStratoBot, stratoFactor).lerp(_animSpaceColor, altFactor);
  
     if (sky && sky.material && sky.material.uniforms) {
         sky.material.uniforms['topColor'].value.copy(_animSkyTop);
@@ -2264,11 +2272,11 @@ function animate() {
             sky.material.uniforms['starIntensity'].value = starIntensity;
         }
         if (sky.material.uniforms['uAltFactor']) {
-            sky.material.uniforms['uAltFactor'].value = altFactor;
+            sky.material.uniforms['uAltFactor'].value = cloudSpaceFade;
         }
     }
  
-    _animFogCol.copy(skyBottomColor).lerp(_animSpaceColor, altFactor);
+    _animFogCol.copy(_animSkyBot);
  
     if (isLookingFromBelow) {
         // Completely hide the sky dome, mist ring and clouds while underwater so no daylight sky/horizon leaks through
