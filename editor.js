@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { Water } from "three/addons/objects/Water.js";
 import { Sky } from "three/addons/objects/Sky.js";
-import { VoxelTerrain } from "./marching_cubes.js?v=0.213";
-import { createAtlantisCapital } from "./atlantis_capital.js?v=0.213";
-import { WorldRealismSystem } from "./world_realism.js?v=0.213";
+import { VoxelTerrain } from "./marching_cubes.js?v=0.214";
+import { createAtlantisCapital } from "./atlantis_capital.js?v=0.214";
+import { WorldRealismSystem } from "./world_realism.js?v=0.214";
 
 // ==========================================
 // EDITOR GAMEPLAY STATE & GLOBALS
@@ -648,6 +648,9 @@ function setupEvents() {
         } else if (e.code === "KeyN" && worldRealism) {
             const tInfo = worldRealism.advanceTimeHours(3.0);
             showToast(`Ciclo Giorno/Notte: ${tInfo.text} (${tInfo.label})`);
+        } else if (e.code === "KeyL" && terrain && terrain.cycleLodPreset) {
+            const cfg = terrain.cycleLodPreset();
+            showToast(`🔺 Sistema LOD: ${cfg.name} (Orizzonte ${(cfg.horizonDist / 1000).toFixed(1)} km)`);
         }
 
         // Quick Save: Ctrl + S
@@ -787,6 +790,18 @@ function setupUI() {
 
     // Camera Mode Pill click
     btnToggleCam.addEventListener("click", toggleCameraMode);
+
+    // LOD HUD Pill click
+    const editorLodCard = document.getElementById("editor-lod-card");
+    if (editorLodCard) {
+        editorLodCard.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (terrain && terrain.cycleLodPreset) {
+                const cfg = terrain.cycleLodPreset();
+                showToast(`🔺 Sistema LOD: ${cfg.name} (Orizzonte ${(cfg.horizonDist / 1000).toFixed(1)} km)`);
+            }
+        });
+    }
 }
 
 function selectHotbarSlot(num) {
@@ -1670,13 +1685,19 @@ function animate() {
         }
     }
 
-    // 7. FPS Counter
+    // 7. FPS Counter & LOD Stats
     frameCount++;
     const now = performance.now();
     if (now - lastFpsTime >= 1000) {
         if (fpsCounter) fpsCounter.textContent = frameCount;
         frameCount = 0;
         lastFpsTime = now;
+        const lodStatus = document.getElementById("editor-lod-status");
+        if (lodStatus && terrain && terrain.getLodStats) {
+            const st = terrain.getLodStats();
+            const triK = Math.round(st.totalTriangles / 1000);
+            lodStatus.textContent = `LOD: ${st.presetName} (${st.lod0}/${st.lod1}/${st.lod2}+H${st.lod3} · ${triK}k▲)`;
+        }
     }
 
     // 8. Stream voxel chunks around player/camera & update distant Atlantis LOD

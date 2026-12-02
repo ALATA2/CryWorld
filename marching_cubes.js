@@ -388,45 +388,71 @@ function getColorAt(terrain, worldX, worldY, worldZ, normal, target) {
 }
 
 // ==========================================
-// VOXEL CHUNK CLASS
+// VOXEL CHUNK CLASS (MULTI-LOD: LOD 0 / 1 / 2)
 // ==========================================
 class VoxelChunk {
-    constructor(cx, cy, cz, terrain) {
+    constructor(cx, cy, cz, terrain, lod = 0) {
         this.cx = cx;
         this.cy = cy;
         this.cz = cz;
         this.terrain = terrain;
-        
+        this.lod = lod;          // Target LOD: 0 (step 1 = 3m), 1 (step 2 = 6m), 2 (step 4 = 12m)
+        this.builtLod = -1;      // Currently built geometry LOD
+        this.densitiesLod = -1;  // LOD at which this.densities is populated
+        this.triangleCount = 0;
+
         this.geometry = new THREE.BufferGeometry();
         // Create mesh with vertex colors enabled
         this.mesh = new THREE.Mesh(this.geometry, terrain.material);
-        this.mesh.castShadow = true;
-        this.mesh.receiveShadow = true;
+        this.mesh.castShadow = (lod === 0);
+        this.mesh.receiveShadow = (lod <= 1);
         this.mesh.matrixAutoUpdate = false; // Optimize: Chunk is static relative to terrain group
-        
-        const size = terrain.chunkSize + 1;
-        this.densities = new Float32Array(size * size * size);
+
+        this.densities = null;
         this.initialized = false;
         this.dirty = true;
         this.inScene = false;
+        this.queued = false;
+    }
+
+    setTargetLod(newLod) {
+        if (this.lod === newLod) return false;
+        this.lod = newLod;
+        if (this.densitiesLod !== newLod) {
+            this.initialized = false;
+        }
+        this.dirty = true;
+        return true;
     }
 
     initializeDensities() {
-        if (this.initialized) return;
+        if (this.initialized && this.densitiesLod === this.lod) return;
         this.initialized = true;
+        this.densitiesLod = this.lod;
 
         const terrain = this.terrain;
         const chunkSize = terrain.chunkSize;
-        const size = chunkSize + 1;
+        const step = 1 << this.lod; // 1, 2, or 4 voxels
+        const gridDim = (chunkSize / step) + 1; // 17, 9, or 5
+        const totalSamples = gridDim * gridDim * gridDim;
 
-        for (let i = 0; i < size; i++) {
-            for (let j = 0; j < size; j++) {
-                for (let k = 0; k < size; k++) {
-                    const vx = this.cx * chunkSize + i;
-                    const vy = this.cy * chunkSize + j;
-                    const vz = this.cz * chunkSize + k;
-                    
-                    const idx = i + j * size + k * size * size;
+        if (!this.densities || this.densities.length !== totalSamples) {
+            this.densities = new Float32Array(totalSamples);
+        }
+
+        const baseVX = this.cx * chunkSize;
+        const baseVY = this.cy * chunkSize;
+        const baseVZ = this.cz * chunkSize;
+        const gridDimSq = gridDim * gridDim;
+
+        for (let i = 0; i < gridDim; i++) {
+            const vx = baseVX + i * step;
+            for (let j = 0; j < gridDim; j++) {
+                const vy = baseVY + j * step;
+                const jOffset = j * gridDim;
+                for (let k = 0; k < gridDim; k++) {
+                    const vz = baseVZ + k * step;
+                    const idx = i + jOffset + k * gridDimSq;
                     this.densities[idx] = terrain.getDensity(vx, vy, vz);
                 }
             }
@@ -434,13 +460,18 @@ class VoxelChunk {
     }
 
     setLocalDensity(vx, vy, vz, value) {
+        // Any chunk directly edited by digging/building is immediately promoted to full LOD 0
+        if (this.lod !== 0) {
+            this.lod = 0;
+            this.initialized = false;
+        }
         const size = this.terrain.chunkSize + 1;
         const i = vx - this.cx * this.terrain.chunkSize;
         const j = vy - this.cy * this.terrain.chunkSize;
         const k = vz - this.cz * this.terrain.chunkSize;
-        
+
         if (i >= 0 && i < size && j >= 0 && j < size && k >= 0 && k < size) {
-            if (!this.initialized) {
+            if (!this.initialized || this.densitiesLod !== 0) {
                 this.initializeDensities();
             }
             const idx = i + j * size + k * size * size;
@@ -450,14 +481,17 @@ class VoxelChunk {
     }
 
     rebuild() {
-        if (!this.dirty) return;
-        
+        if (!this.dirty && this.builtLod === this.lod) return;
+
         this.initializeDensities();
         this.dirty = false;
 
         const terrain = this.terrain;
         const chunkSize = terrain.chunkSize;
-        const size = chunkSize + 1;
+        const step = 1 << this.lod; // 1 (LOD 0), 2 (LOD 1), 4 (LOD 2)
+        const cells = chunkSize / step; // 16, 8, or 4
+        const size = cells + 1;         // 17, 9, or 5
+        const sizeSq = size * size;
         const voxelScale = terrain.voxelScale;
         const isolevel = 0.0;
 
@@ -465,23 +499,31 @@ class VoxelChunk {
         const normals = [];
         const colors = [];
 
-        // Voxel loop for the chunk
-        for (let i = 0; i < chunkSize; i++) {
-            for (let j = 0; j < chunkSize; j++) {
-                for (let k = 0; k < chunkSize; k++) {
-                    const vx = this.cx * chunkSize + i;
-                    const vy = this.cy * chunkSize + j;
-                    const vz = this.cz * chunkSize + k;
+        const baseVX = this.cx * chunkSize;
+        const baseVY = this.cy * chunkSize;
+        const baseVZ = this.cz * chunkSize;
 
-                    // Corner densities read from local cache
-                    const d0 = this.densities[i +     j * size +     k * size * size];
-                    const d1 = this.densities[(i + 1) + j * size +     k * size * size];
-                    const d2 = this.densities[(i + 1) + (j + 1) * size + k * size * size];
-                    const d3 = this.densities[i +     (j + 1) * size + k * size * size];
-                    const d4 = this.densities[i +     j * size +     (k + 1) * size * size];
-                    const d5 = this.densities[(i + 1) + j * size +     (k + 1) * size * size];
-                    const d6 = this.densities[(i + 1) + (j + 1) * size + (k + 1) * size * size];
-                    const d7 = this.densities[i +     (j + 1) * size + (k + 1) * size * size];
+        // Multi-LOD Marching Cubes loop (LOD 0: 4096 cells, LOD 1: 512 cells, LOD 2: 64 cells)
+        for (let i = 0; i < cells; i++) {
+            const vx = baseVX + i * step;
+            for (let j = 0; j < cells; j++) {
+                const vy = baseVY + j * step;
+                const jOff0 = j * size;
+                const jOff1 = (j + 1) * size;
+                for (let k = 0; k < cells; k++) {
+                    const vz = baseVZ + k * step;
+                    const kOff0 = k * sizeSq;
+                    const kOff1 = (k + 1) * sizeSq;
+
+                    // Corner densities read from local LOD cache
+                    const d0 = this.densities[i       + jOff0 + kOff0];
+                    const d1 = this.densities[(i + 1) + jOff0 + kOff0];
+                    const d2 = this.densities[(i + 1) + jOff1 + kOff0];
+                    const d3 = this.densities[i       + jOff1 + kOff0];
+                    const d4 = this.densities[i       + jOff0 + kOff1];
+                    const d5 = this.densities[(i + 1) + jOff0 + kOff1];
+                    const d6 = this.densities[(i + 1) + jOff1 + kOff1];
+                    const d7 = this.densities[i       + jOff1 + kOff1];
 
                     // Build configuration index
                     let cubeindex = 0;
@@ -497,15 +539,15 @@ class VoxelChunk {
                     const edges = edgeTable[cubeindex];
                     if (edges === 0) continue;
 
-                    // Set corner positions
-                    _p0.set(vx,     vy,     vz);
-                    _p1.set(vx + 1, vy,     vz);
-                    _p2.set(vx + 1, vy + 1, vz);
-                    _p3.set(vx,     vy + 1, vz);
-                    _p4.set(vx,     vy,     vz + 1);
-                    _p5.set(vx + 1, vy,     vz + 1);
-                    _p6.set(vx + 1, vy + 1, vz + 1);
-                    _p7.set(vx,     vy + 1, vz + 1);
+                    // Set corner positions scaled by LOD step
+                    _p0.set(vx,        vy,        vz);
+                    _p1.set(vx + step, vy,        vz);
+                    _p2.set(vx + step, vy + step, vz);
+                    _p3.set(vx,        vy + step, vz);
+                    _p4.set(vx,        vy,        vz + step);
+                    _p5.set(vx + step, vy,        vz + step);
+                    _p6.set(vx + step, vy + step, vz + step);
+                    _p7.set(vx,        vy + step, vz + step);
 
                     // Calculate vertex positions along intersected edges
                     if (edges & 1)    vertexInterpolate(isolevel, _p0, _p1, d0, d1, _vlist[0]);
@@ -532,23 +574,23 @@ class VoxelChunk {
                         const pt1 = _vlist[edge1];
                         const pt2 = _vlist[edge2];
 
-                        // Normals
+                        // Normals (sampled at full voxel precision for seamless shading across LOD boundaries)
                         getNormalAt(terrain, pt0.x, pt0.y, pt0.z, _tempNormal);
                         const n0x = _tempNormal.x, n0y = _tempNormal.y, n0z = _tempNormal.z;
-                        
+
                         getNormalAt(terrain, pt1.x, pt1.y, pt1.z, _tempNormal);
                         const n1x = _tempNormal.x, n1y = _tempNormal.y, n1z = _tempNormal.z;
-                        
+
                         getNormalAt(terrain, pt2.x, pt2.y, pt2.z, _tempNormal);
                         const n2x = _tempNormal.x, n2y = _tempNormal.y, n2z = _tempNormal.z;
 
                         // Colors
                         _tempNormal.set(n0x, n0y, n0z);
                         getColorAt(terrain, pt0.x * voxelScale, pt0.y * voxelScale, pt0.z * voxelScale, _tempNormal, _tempColor0);
-                        
+
                         _tempNormal.set(n1x, n1y, n1z);
                         getColorAt(terrain, pt1.x * voxelScale, pt1.y * voxelScale, pt1.z * voxelScale, _tempNormal, _tempColor1);
-                        
+
                         _tempNormal.set(n2x, n2y, n2z);
                         getColorAt(terrain, pt2.x * voxelScale, pt2.y * voxelScale, pt2.z * voxelScale, _tempNormal, _tempColor2);
 
@@ -574,6 +616,13 @@ class VoxelChunk {
                 }
             }
         }
+
+        this.builtLod = this.lod;
+        this.triangleCount = positions.length / 9;
+
+        // Shadow LOD: only close LOD 0 chunks cast dynamic shadows; LOD 1 receives shadows; LOD 2 skips shadow pass completely
+        this.mesh.castShadow = (this.lod === 0);
+        this.mesh.receiveShadow = (this.lod <= 1);
 
         // Load data into BufferGeometry attributes (only attach non-empty chunks to scene graph for 3x faster culling & raycasting!)
         if (positions.length > 0) {
@@ -849,10 +898,52 @@ export class VoxelTerrain {
         this.locallyModifiedChunks = new Set();
         this.columnBoundsCache = new Map();
         
-        // Group to hold all chunk meshes
+        // Group to hold all voxel chunk meshes (raycasted for digging/building)
         this.group = new THREE.Group();
         this.group.position.set(0, 0, 0);
         this.scene.add(this.group);
+
+        // Separate group for Distant Planetary Horizon LOD 3 tiles (1.2km .. 4.2km, non-raycasted)
+        this.lodGroup = new THREE.Group();
+        this.lodGroup.position.set(0, 0, 0);
+        this.scene.add(this.lodGroup);
+
+        // Multi-Level Terrain LOD Configuration (LOD 0 / 1 / 2 Voxels + LOD 3 Horizon Heightfield)
+        this.lodPresets = {
+            ultra: {
+                name: 'ULTRA',
+                lod0Dist: 420.0,    // 3m full voxel resolution (step 1)
+                lod1Dist: 860.0,    // 6m medium voxel resolution (step 2)
+                lod2Dist: 1480.0,   // 12m coarse voxel resolution (step 4)
+                horizonDist: 4200.0 // 32m planetary horizon heightfield (LOD 3)
+            },
+            balanced: {
+                name: 'BILANCIATO',
+                lod0Dist: 320.0,
+                lod1Dist: 720.0,
+                lod2Dist: 1320.0,
+                horizonDist: 3800.0
+            },
+            performance: {
+                name: 'PERFORMANCE',
+                lod0Dist: 210.0,
+                lod1Dist: 520.0,
+                lod2Dist: 1050.0,
+                horizonDist: 3000.0
+            }
+        };
+        this.lodPresetKey = 'balanced';
+        this.lodConfig = { ...this.lodPresets.balanced };
+        this.lodHysteresis = 28.0; // Prevents LOD flickering at ring boundaries
+
+        // Distant Horizon LOD 3 Tile State
+        this.lod3TileSize = 384.0; // 8 chunks wide (384m x 384m macro-tile)
+        this.lod3Segments = 12;    // 32m grid spacing -> 288 triangles per land tile
+        this.lod3Tiles = new Map();
+        this.lod3BuildQueue = [];
+        this.lastLod3ScanX = 1e9;
+        this.lastLod3ScanZ = 1e9;
+        this.lastLod3ScanTime = 0;
 
         // Map of currently loaded VoxelChunk objects: key is "cx,cy,cz"
         this.loadedChunks = new Map();
@@ -2157,68 +2248,341 @@ export class VoxelTerrain {
         return (yTop >= minSurface && yBottom <= maxSurface);
     }
 
-    updateChunksAroundPlayer(playerPos, renderDistance = 750, immediateRadius = 180) {
+    setLodPreset(presetKey) {
+        if (!this.lodPresets[presetKey]) return this.lodConfig;
+        this.lodPresetKey = presetKey;
+        this.lodConfig = { ...this.lodPresets[presetKey] };
+        this.lastScanTime = 0;
+        this.lastLod3ScanTime = 0;
+        return this.lodConfig;
+    }
+
+    cycleLodPreset() {
+        const order = ['balanced', 'ultra', 'performance'];
+        const nextIdx = (order.indexOf(this.lodPresetKey) + 1) % order.length;
+        return this.setLodPreset(order[nextIdx]);
+    }
+
+    computeTargetChunkLod(distMeters, currentLod = -1, isModified = false) {
+        if (isModified) return 0; // Player-dug/built chunks always stay at full LOD 0
+        const { lod0Dist, lod1Dist } = this.lodConfig;
+        const hyst = this.lodHysteresis;
+
+        if (currentLod === 0) {
+            return (distMeters > lod0Dist + hyst) ? (distMeters > lod1Dist + hyst ? 2 : 1) : 0;
+        }
+        if (currentLod === 1) {
+            if (distMeters < lod0Dist - hyst) return 0;
+            if (distMeters > lod1Dist + hyst) return 2;
+            return 1;
+        }
+        if (currentLod === 2) {
+            if (distMeters < lod0Dist - hyst) return 0;
+            if (distMeters < lod1Dist - hyst) return 1;
+            return 2;
+        }
+
+        if (distMeters <= lod0Dist) return 0;
+        if (distMeters <= lod1Dist) return 1;
+        return 2;
+    }
+
+    buildLod3Tile(tx, tz) {
+        const tileSize = this.lod3TileSize;
+        const segs = this.lod3Segments;
+        const gridN = segs + 1;
+        const stepM = tileSize / segs;
+        const startX = tx * tileSize;
+        const startZ = tz * tileSize;
+        const invScale = 1.0 / this.voxelScale;
+
+        const heights = new Float32Array(gridN * gridN);
+        let maxY = -999.0;
+
+        for (let iz = 0; iz < gridN; iz++) {
+            const wz = startZ + iz * stepM;
+            const vz = wz * invScale;
+            for (let ix = 0; ix < gridN; ix++) {
+                const wx = startX + ix * stepM;
+                const vx = wx * invScale;
+                const wy = this.getEstimatedSurfaceHeight(vx, vz) * this.voxelScale;
+                heights[iz * gridN + ix] = wy;
+                if (wy > maxY) maxY = wy;
+            }
+        }
+
+        // Fast Ocean Skip: tiles completely below sea level (120m) produce 0 triangles & 0 draw calls!
+        if (maxY < 118.2) {
+            return { tx, tz, mesh: null, geometry: null, triangleCount: 0, built: true };
+        }
+
+        const vertCount = gridN * gridN;
+        const positions = new Float32Array(vertCount * 3);
+        const normals = new Float32Array(vertCount * 3);
+        const colors = new Float32Array(vertCount * 3);
+        const indices = new Uint16Array(segs * segs * 6);
+
+        const tmpNormal = new THREE.Vector3();
+        const tmpColor = new THREE.Color();
+
+        for (let iz = 0; iz < gridN; iz++) {
+            const wz = startZ + iz * stepM;
+            for (let ix = 0; ix < gridN; ix++) {
+                const wx = startX + ix * stepM;
+                const vIdx = iz * gridN + ix;
+                const wy = heights[vIdx];
+
+                // Finite-difference surface normal from analytical heightfield
+                const hL = (ix > 0) ? heights[vIdx - 1] : (this.getEstimatedSurfaceHeight((wx - stepM) * invScale, wz * invScale) * this.voxelScale);
+                const hR = (ix < segs) ? heights[vIdx + 1] : (this.getEstimatedSurfaceHeight((wx + stepM) * invScale, wz * invScale) * this.voxelScale);
+                const hD = (iz > 0) ? heights[vIdx - gridN] : (this.getEstimatedSurfaceHeight(wx * invScale, (wz - stepM) * invScale) * this.voxelScale);
+                const hU = (iz < segs) ? heights[vIdx + gridN] : (this.getEstimatedSurfaceHeight(wx * invScale, (wz + stepM) * invScale) * this.voxelScale);
+
+                tmpNormal.set(hL - hR, 2.0 * stepM, hD - hU).normalize();
+                getColorAt(this, wx, wy, wz, tmpNormal, tmpColor);
+
+                // Subtle -1.8m bias prevents z-fighting in the narrow overlap band with LOD 2 voxel rim
+                const p3 = vIdx * 3;
+                positions[p3]     = wx;
+                positions[p3 + 1] = wy - 1.8;
+                positions[p3 + 2] = wz;
+
+                normals[p3]       = tmpNormal.x;
+                normals[p3 + 1]   = tmpNormal.y;
+                normals[p3 + 2]   = tmpNormal.z;
+
+                colors[p3]        = tmpColor.r;
+                colors[p3 + 1]    = tmpColor.g;
+                colors[p3 + 2]    = tmpColor.b;
+            }
+        }
+
+        let ptr = 0;
+        for (let iz = 0; iz < segs; iz++) {
+            for (let ix = 0; ix < segs; ix++) {
+                const a = iz * gridN + ix;
+                const b = a + 1;
+                const c = a + gridN;
+                const d = c + 1;
+                indices[ptr++] = a;
+                indices[ptr++] = c;
+                indices[ptr++] = b;
+                indices[ptr++] = b;
+                indices[ptr++] = c;
+                indices[ptr++] = d;
+            }
+        }
+
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+        geometry.computeBoundingSphere();
+
+        const mesh = new THREE.Mesh(geometry, this.material);
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        mesh.matrixAutoUpdate = false;
+        this.lodGroup.add(mesh);
+
+        return { tx, tz, mesh, geometry, triangleCount: segs * segs * 2, built: true };
+    }
+
+    updateLod3Horizon(playerPos, voxelRenderDist, immediate = false) {
+        const now = performance.now();
+        const movedSq = (playerPos.x - this.lastLod3ScanX) ** 2 + (playerPos.z - this.lastLod3ScanZ) ** 2;
+        const shouldScan = immediate || this.lastLod3ScanTime === 0 || ((now - this.lastLod3ScanTime > 450) && movedSq > 2500.0);
+
+        const tileSize = this.lod3TileSize;
+        const ptx = Math.floor(playerPos.x / tileSize);
+        const ptz = Math.floor(playerPos.z / tileSize);
+        const innerR = Math.max(420.0, voxelRenderDist - 120.0);
+        const outerR = Math.max(voxelRenderDist + 400.0, this.lodConfig.horizonDist);
+
+        if (shouldScan) {
+            this.lastLod3ScanTime = now;
+            this.lastLod3ScanX = playerPos.x;
+            this.lastLod3ScanZ = playerPos.z;
+
+            const tileRad = Math.ceil(outerR / tileSize);
+            const activeKeys = new Set();
+
+            for (let tx = ptx - tileRad; tx <= ptx + tileRad; tx++) {
+                const centerX = (tx + 0.5) * tileSize;
+                const dx = centerX - playerPos.x;
+                for (let tz = ptz - tileRad; tz <= ptz + tileRad; tz++) {
+                    const centerZ = (tz + 0.5) * tileSize;
+                    const dz = centerZ - playerPos.z;
+                    const dist = Math.hypot(dx, dz);
+
+                    // Only cover the distant annulus outside the active voxel cylinder
+                    if (dist < innerR - tileSize * 0.35 || dist > outerR + tileSize * 0.35) continue;
+
+                    const key = `${tx},${tz}`;
+                    activeKeys.add(key);
+
+                    if (!this.lod3Tiles.has(key)) {
+                        const stub = { tx, tz, key, dist, mesh: null, geometry: null, triangleCount: 0, built: false };
+                        this.lod3Tiles.set(key, stub);
+                        if (immediate && dist < innerR + 1200.0) {
+                            const built = this.buildLod3Tile(tx, tz);
+                            stub.mesh = built.mesh;
+                            stub.geometry = built.geometry;
+                            stub.triangleCount = built.triangleCount;
+                            stub.built = true;
+                        } else {
+                            this.lod3BuildQueue.push(stub);
+                        }
+                    }
+                }
+            }
+
+            // Dispose horizon tiles that moved inside the voxel cylinder or past the fog horizon
+            for (const [key, tile] of this.lod3Tiles.entries()) {
+                if (!activeKeys.has(key)) {
+                    if (tile.mesh) {
+                        this.lodGroup.remove(tile.mesh);
+                        tile.mesh = null;
+                    }
+                    if (tile.geometry) {
+                        tile.geometry.dispose();
+                        tile.geometry = null;
+                    }
+                    this.lod3Tiles.delete(key);
+                }
+            }
+
+            // Build closest horizon tiles first
+            if (this.lod3BuildQueue.length > 0) {
+                this.lod3BuildQueue = this.lod3BuildQueue.filter(t => this.lod3Tiles.has(t.key) && !t.built);
+                this.lod3BuildQueue.sort((a, b) => a.dist - b.dist);
+            }
+        }
+
+        // Progressive build budget: up to 6 horizon tiles per frame (< 2.5ms)
+        const t0 = performance.now();
+        let built = 0;
+        while (this.lod3BuildQueue.length > 0 && built < 6) {
+            const stub = this.lod3BuildQueue.shift();
+            if (!stub || stub.built || !this.lod3Tiles.has(stub.key)) continue;
+            const res = this.buildLod3Tile(stub.tx, stub.tz);
+            stub.mesh = res.mesh;
+            stub.geometry = res.geometry;
+            stub.triangleCount = res.triangleCount;
+            stub.built = true;
+            built++;
+            if (performance.now() - t0 > 2.5) break;
+        }
+    }
+
+    getLodStats() {
+        let lod0 = 0, lod1 = 0, lod2 = 0, lod3 = 0, totalTriangles = 0;
+        for (const chunk of this.loadedChunks.values()) {
+            if (!chunk.inScene) continue;
+            if (chunk.builtLod === 0) lod0++;
+            else if (chunk.builtLod === 1) lod1++;
+            else if (chunk.builtLod === 2) lod2++;
+            totalTriangles += (chunk.triangleCount || 0);
+        }
+        for (const tile of this.lod3Tiles.values()) {
+            if (tile.mesh) {
+                lod3++;
+                totalTriangles += (tile.triangleCount || 0);
+            }
+        }
+        return {
+            presetKey: this.lodPresetKey,
+            presetName: this.lodConfig.name,
+            lod0,
+            lod1,
+            lod2,
+            lod3,
+            totalChunks: lod0 + lod1 + lod2,
+            totalTriangles
+        };
+    }
+
+    updateChunksAroundPlayer(playerPos, renderDistance = 1320, immediateRadius = 180) {
         const now = performance.now();
         if (!this.lastScanPos) {
             this.lastScanPos = new THREE.Vector3(999999, 999999, 999999);
             this.lastScanTime = 0;
         }
 
+        // Combine user LOD preset with any altitude/orbit boost passed in renderDistance
+        const orbitBonus = (typeof renderDistance === 'number' && renderDistance > 1200.0) ? (renderDistance - 1200.0) : 0.0;
+        const effectiveRenderDist = this.lodConfig.lod2Dist + orbitBonus;
+        const isImmediateTeleport = (this.lastScanTime === 0 && typeof immediateRadius === 'number' && immediateRadius >= 300);
+
         const distMovedSq = playerPos.distanceToSquared(this.lastScanPos);
         const shouldRescan = (now - this.lastScanTime > 250) && (distMovedSq > 25.0 || this.lastScanTime === 0);
 
+        const chunkWorldSize = this.chunkSize * this.voxelScale; // 48.0m
         const pvx = Math.floor(playerPos.x / this.voxelScale);
-        const pvy = Math.floor(playerPos.y / this.voxelScale);
         const pvz = Math.floor(playerPos.z / this.voxelScale);
-        
         const pcx = Math.floor(pvx / this.chunkSize);
-        const pcy = Math.floor(pvy / this.chunkSize);
         const pcz = Math.floor(pvz / this.chunkSize);
 
         if (shouldRescan) {
             this.lastScanTime = now;
             this.lastScanPos.copy(playerPos);
-            
-            const chunkRadius = Math.ceil(renderDistance / (this.chunkSize * this.voxelScale));
+
+            const chunkRadius = Math.ceil(effectiveRenderDist / chunkWorldSize);
             const chunkRadiusSq = chunkRadius * chunkRadius;
-            const immRadiusInChunks = Math.ceil(immediateRadius / (this.chunkSize * this.voxelScale));
+            const immRadiusMeters = (typeof immediateRadius === 'number') ? immediateRadius : (immediateRadius ? 260 : 180);
+            const immRadiusInChunks = Math.ceil(immRadiusMeters / chunkWorldSize);
             const immRadiusSq = immRadiusInChunks * immRadiusInChunks;
-            
+
             const activeKeys = new Set();
-            
-            // Loop through chunks in a cylinder around player
+
+            // Loop through chunks in a cylinder around player and assign LOD 0 / 1 / 2
             for (let cx = pcx - chunkRadius; cx <= pcx + chunkRadius; cx++) {
                 for (let cz = pcz - chunkRadius; cz <= pcz + chunkRadius; cz++) {
                     if (Math.abs(cx) > 37500 || Math.abs(cz) > 37500) continue; // 1800km planetary globe boundary
-                    
+
                     const dx = cx - pcx;
                     const dz = cz - pcz;
                     const distColSq = dx * dx + dz * dz;
                     if (distColSq > chunkRadiusSq) continue;
-                    
+
+                    const distMeters = Math.sqrt(distColSq) * chunkWorldSize;
+
                     for (let cy = this.minChunkY; cy < this.maxChunkY; cy++) {
-                        // Skip chunks that are pure empty air
+                        // Skip chunks that are pure empty air or solid underground bedrock
                         if (!this.hasPotentialTerrain(cx, cy, cz)) continue;
 
                         const key = `${cx},${cy},${cz}`;
                         activeKeys.add(key);
-                        
-                        if (!this.loadedChunks.has(key)) {
-                            const chunk = new VoxelChunk(cx, cy, cz, this);
+
+                        const isMod = this.modifiedChunkSet.has(key);
+                        const existing = this.loadedChunks.get(key);
+
+                        if (!existing) {
+                            const targetLod = this.computeTargetChunkLod(distMeters, -1, isMod);
+                            const chunk = new VoxelChunk(cx, cy, cz, this, targetLod);
                             this.loadedChunks.set(key, chunk);
-                            
-                            // If immediately around player, build right now without delay!
+
+                            // Build immediately around player without delay
                             if (distColSq <= immRadiusSq) {
                                 chunk.rebuild();
                             } else {
                                 chunk.dirty = true;
+                                chunk.queued = true;
                                 this.chunkBuildQueue.push(chunk);
+                            }
+                        } else {
+                            // Dynamic LOD transition with hysteresis for already-loaded chunks
+                            const targetLod = this.computeTargetChunkLod(distMeters, existing.lod, isMod);
+                            if (existing.setTargetLod(targetLod) && !existing.queued) {
+                                existing.queued = true;
+                                this.chunkBuildQueue.push(existing);
                             }
                         }
                     }
                 }
             }
-            
+
             // Unload chunks that are too far
             for (const [key, chunk] of this.loadedChunks.entries()) {
                 if (!activeKeys.has(key)) {
@@ -2227,37 +2591,40 @@ export class VoxelTerrain {
                         chunk.inScene = false;
                     }
                     chunk.geometry.dispose();
+                    chunk.queued = false;
                     this.loadedChunks.delete(key);
-                    
-                    const idx = this.chunkBuildQueue.indexOf(chunk);
-                    if (idx !== -1) {
-                        this.chunkBuildQueue.splice(idx, 1);
-                    }
                 }
             }
 
-            // Sort build queue: build closest chunks first
+            // Prune unloaded chunks & sort build queue: closest + highest priority LOD 0 first
             if (this.chunkBuildQueue.length > 0) {
+                this.chunkBuildQueue = this.chunkBuildQueue.filter(c => c.dirty && this.loadedChunks.has(`${c.cx},${c.cy},${c.cz}`));
                 this.chunkBuildQueue.sort((a, b) => {
-                    const da = Math.pow(a.cx - pcx, 2) + Math.pow(a.cz - pcz, 2);
-                    const db = Math.pow(b.cx - pcx, 2) + Math.pow(b.cz - pcz, 2);
+                    const da = (a.cx - pcx) * (a.cx - pcx) + (a.cz - pcz) * (a.cz - pcz);
+                    const db = (b.cx - pcx) * (b.cx - pcx) + (b.cz - pcz) * (b.cz - pcz);
                     return da - db;
                 });
             }
         }
 
-        // Process queued chunks with high efficiency
+        // Process queued voxel chunks with adaptive time budget (LOD 1/2 build 8x-40x faster!)
         const startTime = performance.now();
-        const maxBuilds = 28;
+        const maxBuilds = 36;
         let builtCount = 0;
         while (this.chunkBuildQueue.length > 0 && builtCount < maxBuilds) {
             const chunk = this.chunkBuildQueue.shift();
-            if (chunk && chunk.dirty) {
-                chunk.rebuild();
-                builtCount++;
+            if (chunk) {
+                chunk.queued = false;
+                if (chunk.dirty && this.loadedChunks.has(`${chunk.cx},${chunk.cy},${chunk.cz}`)) {
+                    chunk.rebuild();
+                    builtCount++;
+                }
             }
-            if (performance.now() - startTime > 10.0) break;
+            if (performance.now() - startTime > 9.0) break;
         }
+
+        // Update Distant Planetary Horizon Ring (LOD 3: 1.2km .. 4.2km)
+        this.updateLod3Horizon(playerPos, effectiveRenderDist, isImmediateTeleport);
     }
 
     exportMapData() {
@@ -2554,9 +2921,13 @@ export class VoxelTerrain {
         const tx = vx - 4733.33333333;
         const tz = vz - (-4600.0);
         const rTigris = Math.sqrt(tx * tx + tz * tz);
+        const bx = vx - 983.33333333;
+        const bz = vz - (-5100.0);
+        const rBorgo = Math.sqrt(bx * bx + bz * bz);
         const blendAtlantis = Math.min(1.0, Math.max(0.0, (rAtlantis - 1620.0) / 140.0));
         const blendTigris   = Math.min(1.0, Math.max(0.0, (rTigris - 1320.0) / 140.0));
-        const outerBlend = Math.min(blendAtlantis, blendTigris);
+        const blendBorgo    = Math.min(1.0, Math.max(0.0, (rBorgo - 900.0) / 120.0));
+        const outerBlend = Math.min(blendAtlantis, blendTigris, blendBorgo);
 
         const cleitoBase = 4.0 + this.noise.noise2d(vx * 0.0065, vz * 0.0065) * 1.10 + this.noise.noise2d(vx * 0.018, vz * 0.018) * 0.32;
         const outerBase  = 4.0 + this.noise.noise2d(vx * 0.022, vz * 0.022) * 2.10 + this.noise.noise2d(vx * 0.065, vz * 0.065) * 0.55;

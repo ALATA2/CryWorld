@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { VoxelTerrain } from './marching_cubes.js?v=0.213';
-import { WaterSystem } from './water_system.js?v=0.213';
-import { createAtlantisCapital } from './atlantis_capital.js?v=0.213';
-import { WorldRealismSystem } from './world_realism.js?v=0.213';
+import { VoxelTerrain } from './marching_cubes.js?v=0.214';
+import { WaterSystem } from './water_system.js?v=0.214';
+import { createAtlantisCapital } from './atlantis_capital.js?v=0.214';
+import { WorldRealismSystem } from './world_realism.js?v=0.214';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ==========================================
@@ -1350,6 +1350,10 @@ function setupInputListeners() {
             const tInfo = worldRealism.advanceTimeHours(3.0);
             showMusicToast(`Ciclo Giorno/Notte: ${tInfo.text} (${tInfo.label})`);
         }
+        if (event.code === 'KeyL' && terrain && terrain.cycleLodPreset) {
+            const cfg = terrain.cycleLodPreset();
+            showMusicToast(`🔺 Sistema LOD: ${cfg.name} (Orizzonte ${(cfg.horizonDist / 1000).toFixed(1)} km)`);
+        }
         if (event.code === 'F6') {
             event.preventDefault();
             teleportToRegion('tigris');
@@ -1428,6 +1432,18 @@ function setupInputListeners() {
         musicCard.addEventListener('click', (e) => {
             e.stopPropagation();
             toggleMusicMute();
+        });
+    }
+
+    // LOD HUD card click toggle (cycles BILANCIATO / ULTRA / PERFORMANCE)
+    const lodCard = document.getElementById('lod-card');
+    if (lodCard) {
+        lodCard.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (terrain && terrain.cycleLodPreset) {
+                const cfg = terrain.cycleLodPreset();
+                showMusicToast(`🔺 Sistema LOD: ${cfg.name} (Orizzonte ${(cfg.horizonDist / 1000).toFixed(1)} km)`);
+            }
         });
     }
 }
@@ -1702,12 +1718,18 @@ function animate() {
     // Update falling tree and rock physics
     updateFoliagePhysics(delta);
 
-    // 1. FPS counter & Altimeter update
+    // 1. FPS counter, LOD stats & Altimeter update
     fpsFrames++;
     if (time > fpsLastTime + 1000) {
         fpsCounter.textContent = Math.round((fpsFrames * 1000) / (time - fpsLastTime));
         fpsFrames = 0;
         fpsLastTime = time;
+        const lodStatus = document.getElementById('lod-status');
+        if (lodStatus && terrain && terrain.getLodStats) {
+            const st = terrain.getLodStats();
+            const triK = Math.round(st.totalTriangles / 1000);
+            lodStatus.textContent = `LOD: ${st.presetName} (${st.lod0}/${st.lod1}/${st.lod2}+H${st.lod3} · ${triK}k▲)`;
+        }
     }
 
     if (isFlying) {

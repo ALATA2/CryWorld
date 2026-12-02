@@ -768,7 +768,7 @@
 
     <!-- Blocker Overlay for Pointer Lock -->
     <div id="blocker">
-        <div id="homepage-version">V 0.213</div>
+        <div id="homepage-version">V 0.214</div>
         <div id="instructions">
             <h2>ARCHIPELAGO</h2>
             <p class="subtitle">3D Sandbox Digger - Marching Cubes Terrain</p>
@@ -801,6 +801,7 @@
                     <li><span class="key">1</span> - <span class="key">8</span> &nbsp; Cambia equipaggiamento (Hotbar)</li>
                     <li><span class="key">F6</span> <span class="key">F7</span> <span class="key">F8</span> <span class="key">F9</span> &nbsp; <b>Viaggio Rapido</b>: Tigri/Eufrate • Gibilterra • Atlantide • Borgosesia</li>
                     <li><span class="key">N</span> &nbsp; Avanza Orario Ciclo Giorno / Notte (+3h)</li>
+                    <li><span class="key">L</span> &nbsp; Qualità <b>Sistema LOD 4-Livelli</b> (Bilanciato / Ultra / Performance)</li>
                     <li><span class="key">M</span> &nbsp; Musica &amp; Suoni Ambientali ON / OFF</li>
                     <li><span class="key">ESC</span> &nbsp; Menu di Pausa / Viaggio Rapido / Uscita</li>
                 </ul>
@@ -829,7 +830,10 @@
                 FPS: <span id="fps-counter">60</span>
             </div>
             <div class="hud-card version-card" style="background: rgba(16, 26, 38, 0.75); border: 1px solid rgba(255, 255, 255, 0.15); color: #00d2ff; font-weight: bold; font-family: monospace; font-size: 0.82rem; padding: 4px 10px; border-radius: 8px; backdrop-filter: blur(8px);">
-                V 0.213
+                V 0.214
+            </div>
+            <div id="lod-card" class="hud-card" style="background: rgba(16, 26, 38, 0.75); border: 1px solid rgba(0, 230, 118, 0.35); color: #a5f3c4; font-weight: bold; font-family: monospace; font-size: 0.78rem; padding: 4px 10px; border-radius: 8px; backdrop-filter: blur(8px); cursor: pointer; user-select: none;" title="Premi L o clicca per cambiare preset LOD (Bilanciato / Ultra / Performance)">
+                🔺 <span id="lod-status">LOD: BILANCIATO</span>
             </div>
             <div id="altimeter-card" class="hud-card altimeter-card" style="display: none;">
                 ✈️ ALT: <span id="alt-counter">0 m</span>
@@ -910,6 +914,6 @@
     </script>
 
     <!-- Game Logic -->
-    <script type="module" src="main.js?v=0.213"></script>
+    <script type="module" src="main.js?v=0.214"></script>
 </body>
 </html>
