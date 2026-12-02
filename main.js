@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { VoxelTerrain } from './marching_cubes.js?v=0.220';
-import { WaterSystem } from './water_system.js?v=0.220';
-import { createAtlantisCapital } from './atlantis_capital.js?v=0.220';
-import { WorldRealismSystem } from './world_realism.js?v=0.220';
-import { OrbitalPlanetSystem } from './orbital_planet.js?v=0.220';
+import { VoxelTerrain } from './marching_cubes.js?v=0.221';
+import { WaterSystem } from './water_system.js?v=0.221';
+import { createAtlantisCapital } from './atlantis_capital.js?v=0.221';
+import { WorldRealismSystem } from './world_realism.js?v=0.221';
+// OrbitalPlanetSystem suspended for now per user request (ready in orbital_planet.js)
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ==========================================
@@ -80,6 +80,7 @@ let fpsFrames = 0;
 let instancedPalmsTrunk, instancedPalmsLeaves, instancedPalmsCoconuts;
 let instancedPinesTrunk, instancedPinesFoliage;
 let instancedPinesBTrunk, instancedPinesBFoliage;
+let instancedConifersTrunk, instancedConifersFoliage;
 let instancedRocks, instancedBushes;
 let atlantisMistGroup = null;
 let atlantisMistUniforms = null;
@@ -88,6 +89,7 @@ let atlantisCapital = null;
 // Arrays containing positions and falling states of all environment objects
 let palmInstances = [];
 let pineInstances = [];
+let coniferInstances = [];
 let rockInstances = [];
 let bushInstances = [];
 
@@ -646,9 +648,7 @@ async function init() {
 
     // 6. Marching Cubes Voxel Terrain Setup (Height 96 voxels = 288m for Sacred Mountain, Mount Ararat & Alpine Peaks)
     terrain = new VoxelTerrain(scene, 256, 96, 256, 3.0);
-
-    // 6-orb. Seamless Orbital Planetary Sphere (LOD 4 — full 360° Earth visible from high altitude & space at 60 FPS!)
-    orbitalPlanet = new OrbitalPlanetSystem(scene, terrain, { isMobile });
+    orbitalPlanet = null; // Suspended for now
 
     setCryingProgress(50, '👑 CRYING... Erezione Capitale di Atlantide (Cleito) & 4 Mura...');
     await nextFrame();
@@ -2658,10 +2658,11 @@ function createAtlantisMistRing(scene) {
 // ==========================================
 function spawnEnvironmentObjects(scene, terrain) {
     // Adaptive instance budgets: cuts mobile foliage vertex/overdraw load by >70% while keeping every region lush!
-    const palmTreesCount = isMobile ? 680 : 1850;
-    const pineTreesCount = isMobile ? 720 : 1750;
-    const rocksCount     = isMobile ? 160 : 380;
-    const bushesCount    = isMobile ? 650 : 2100;
+    const palmTreesCount  = isMobile ? 560 : 1550;
+    const pineTreesCount  = isMobile ? 640 : 1550;
+    const conifersCount   = isMobile ? 640 : 1750;
+    const rocksCount      = isMobile ? 160 : 380;
+    const bushesCount     = isMobile ? 650 : 2100;
     
     // Procedural Coconut Palm Tree generator (seamless curved trunk & lush arching fronds)
     function createPalmTree() {
@@ -3547,6 +3548,71 @@ function spawnEnvironmentObjects(scene, terrain) {
     // Build Botanical Tropical Fern & Shrub Rosette Geometry
     const masterBushGeo = buildTropicalShrubGeometry();
 
+    // Build Real 3D Alpine Conifer / Spruce Geometry (Abete Rosso / Larice / Cedro del Libano)
+    function buildAlpineConiferGeos() {
+        const trunkSegs = isMobile ? 5 : 7;
+        const trunkGeo = new THREE.CylinderGeometry(0.08, 0.34, 10.6, trunkSegs, 1);
+        trunkGeo.translate(0, 5.3, 0);
+
+        const tierGeos = [];
+        const tiers = isMobile ? 5 : 6;
+        const radialSegs = isMobile ? 7 : 10;
+        for (let t = 0; t < tiers; t++) {
+            const frac = t / (tiers - 1); // 0 = bottom wide boughs, 1 = spire top
+            const radius = 2.75 * (1.0 - frac * 0.76);
+            const height = 2.85 * (1.0 - frac * 0.28);
+            const baseY  = 2.15 + t * 1.65;
+
+            const cone = new THREE.ConeGeometry(radius, height, radialSegs, 2, false);
+            const pos = cone.attributes.position;
+            const colors = new Float32Array(pos.count * 3);
+            const col = new THREE.Color();
+
+            for (let i = 0; i < pos.count; i++) {
+                let vx = pos.getX(i);
+                let vy = pos.getY(i);
+                let vz = pos.getZ(i);
+                const rXZ = Math.hypot(vx, vz);
+                const ang = Math.atan2(vz, vx);
+
+                // Organic drooping pine bough scallops along the outer rim
+                if (rXZ > 0.12) {
+                    const scallop = 0.86 + 0.24 * Math.sin(ang * 5.0 + t * 1.7) + 0.10 * Math.cos(ang * 3.0 - t * 2.1);
+                    vx *= scallop;
+                    vz *= scallop;
+                    // Gently droop bough tips downward
+                    if (vy < 0.0) {
+                        vy -= (rXZ / Math.max(radius, 0.1)) * 0.36 * (1.0 - frac * 0.45);
+                    }
+                    pos.setXYZ(i, vx, vy, vz);
+                }
+
+                // Natural spruce needle shading: dark shaded interior -> lush alpine fir -> sunlit crown tips
+                const heightNorm = clampVal((vy + height * 0.5) / height, 0.0, 1.0);
+                const tipFactor = clampVal(rXZ / Math.max(radius, 0.1), 0.0, 1.0);
+                const sunMix = clampVal(frac * 0.45 + heightNorm * 0.35 + tipFactor * 0.25, 0.0, 1.0);
+                col.setRGB(
+                    0.065 + sunMix * 0.115,
+                    0.165 + sunMix * 0.225,
+                    0.075 + sunMix * 0.085
+                );
+                colors[i * 3]     = col.r;
+                colors[i * 3 + 1] = col.g;
+                colors[i * 3 + 2] = col.b;
+            }
+            cone.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            cone.rotateY(t * 0.68);
+            cone.translate(0, baseY + height * 0.5, 0);
+            cone.computeVertexNormals();
+            tierGeos.push(cone.toNonIndexed());
+        }
+        const foliageGeo = BufferGeometryUtils.mergeGeometries(tierGeos, false);
+        tierGeos.forEach(g => g.dispose());
+        return { trunkGeo, foliageGeo };
+    }
+    function clampVal(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+    const { trunkGeo: masterConiferTrunkGeo, foliageGeo: masterConiferFoliageGeo } = buildAlpineConiferGeos();
+
     // Procedural Textures & Materials
     const barkTexture = createTreeBarkTexture();
     const broadleafTexture = createBroadleafCanopyTexture();
@@ -3562,6 +3628,28 @@ function spawnEnvironmentObjects(scene, terrain) {
         roughness: 0.92,
         metalness: 0.0
     });
+
+    const coniferTrunkMat = new THREE.MeshStandardMaterial({
+        color: 0x6b4c38,
+        map: barkTexture,
+        roughness: 0.94,
+        metalness: 0.0
+    });
+
+    const coniferFoliageMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.78,
+        metalness: 0.0,
+        flatShading: false
+    });
+    coniferFoliageMat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <lights_fragment_end>',
+            `#include <lights_fragment_end>
+             reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.14, 0.22, 0.12);`
+        );
+    };
 
     const pineFoliageMat = new THREE.MeshStandardMaterial({
         color: 0xffffff,
@@ -3600,16 +3688,18 @@ function spawnEnvironmentObjects(scene, terrain) {
         );
     };
 
-    // Inject GPU Wind Animation into Palm Fronds, Cedar/Pine Canopies, and Shrubs (0% CPU cost)
+    // Inject GPU Wind Animation into Palm Fronds, Broadleaf, Alpine Conifers, and Shrubs (0% CPU cost)
     if (worldRealism) {
         worldRealism.injectFoliageWindShader(leafMat, 'palm');
         worldRealism.injectFoliageWindShader(pineFoliageMat, 'canopy');
+        worldRealism.injectFoliageWindShader(coniferFoliageMat, 'canopy');
         worldRealism.injectFoliageWindShader(bushMat, 'bush');
     }
 
     // Initialize/clear global instance arrays
     palmInstances = [];
     pineInstances = [];
+    coniferInstances = [];
     rockInstances = [];
     bushInstances = [];
 
@@ -3626,6 +3716,9 @@ function spawnEnvironmentObjects(scene, terrain) {
 
     instancedPinesBTrunk = new THREE.InstancedMesh(masterPineBTrunkGeo, pineTrunkMat, speciesBCount);
     instancedPinesBFoliage = new THREE.InstancedMesh(masterPineBFoliageGeo, pineFoliageMat, speciesBCount);
+
+    instancedConifersTrunk = new THREE.InstancedMesh(masterConiferTrunkGeo, coniferTrunkMat, conifersCount);
+    instancedConifersFoliage = new THREE.InstancedMesh(masterConiferFoliageGeo, coniferFoliageMat, conifersCount);
     
     instancedRocks = new THREE.InstancedMesh(masterRockGeo, rockMat, rocksCount);
     instancedBushes = new THREE.InstancedMesh(masterBushGeo, bushMat, bushesCount);
@@ -3639,6 +3732,9 @@ function spawnEnvironmentObjects(scene, terrain) {
     instancedPinesFoliage.castShadow = !isMobile; instancedPinesFoliage.receiveShadow = !isMobile;
     instancedPinesBTrunk.castShadow = true; instancedPinesBTrunk.receiveShadow = !isMobile;
     instancedPinesBFoliage.castShadow = !isMobile; instancedPinesBFoliage.receiveShadow = !isMobile;
+
+    instancedConifersTrunk.castShadow = true; instancedConifersTrunk.receiveShadow = !isMobile;
+    instancedConifersFoliage.castShadow = !isMobile; instancedConifersFoliage.receiveShadow = !isMobile;
     
     instancedRocks.castShadow = false; instancedRocks.receiveShadow = true;
     instancedBushes.castShadow = false; instancedBushes.receiveShadow = !isMobile;
@@ -3651,6 +3747,8 @@ function spawnEnvironmentObjects(scene, terrain) {
     instancedPinesFoliage.frustumCulled = false;
     instancedPinesBTrunk.frustumCulled = false;
     instancedPinesBFoliage.frustumCulled = false;
+    instancedConifersTrunk.frustumCulled = false;
+    instancedConifersFoliage.frustumCulled = false;
     instancedRocks.frustumCulled = false;
     instancedBushes.frustumCulled = false;
 
@@ -3661,6 +3759,8 @@ function spawnEnvironmentObjects(scene, terrain) {
     envGroup.add(instancedPinesFoliage);
     envGroup.add(instancedPinesBTrunk);
     envGroup.add(instancedPinesBFoliage);
+    envGroup.add(instancedConifersTrunk);
+    envGroup.add(instancedConifersFoliage);
     envGroup.add(instancedRocks);
     envGroup.add(instancedBushes);
     
@@ -3721,39 +3821,53 @@ function spawnEnvironmentObjects(scene, terrain) {
         return true;
     }
     
-    // Helper: distributes vegetation across Tigris/Euphrates/Mesopotamia (14200, -13800),
-    // Cleito / Capital of Atlantis + 10 Surrounding Islands (-10800, -10600),
-    // AND Borgosesia / Valsesia / Monte Rosa (2950, -15300) for alpine/woodland trees, shrubs & river rocks!
-    function sampleAtlantisPoint(maxR, includeBorgosesia = false) {
-        const roll = Math.random();
-        if (includeBorgosesia && roll < 0.24) {
-            // Real Valsesia SRTM footprint — Borgosesia -> Varallo -> Alagna & Monte Rosa slopes
-            const rad = Math.sqrt(Math.random()) * Math.min(maxR * 0.80, 1750.0);
-            const ang = Math.random() * Math.PI * 2.0;
-            return {
-                wx: 2350.0 + Math.cos(ang) * rad,
-                wz: -16850.0 + Math.sin(ang) * rad
-            };
+    // Latitude/Longitude-Accurate Regional Samplers:
+    //  - Valsesia / Alps (45.7°N, 8.2°E): Alpine Spruce/Fir Conifers + Valley Chestnuts/Beeches (ZERO Palms!)
+    //  - Tigris & Euphrates / Mesopotamia (38.7°N, 40.0°E): Date Palms on low riverbanks, Broadleaf Oaks/Oases, Lebanon Cedars on mountain slopes
+    //  - Pillars of Heracles / Gibraltar (36.0°N, 5.6°W): Mediterranean Maritime Pines & coastal maquis shrubs
+    //  - Cleito / Atlantis (29.8°N, 30.4°W): Subtropical Coconut Palms & Rainforest Canopy
+    function sampleRegionPoint(region, maxR = 2200.0) {
+        const ang = Math.random() * Math.PI * 2.0;
+        if (region === 'valsesia') {
+            // Focus on real SRTM Valsesia: Borgosesia (2943,-16254), Varallo (2857,-17003), Alagna (1151,-17286), Lago d'Orta (3571,-16966)
+            const hubRoll = Math.random();
+            if (hubRoll < 0.42) {
+                const rad = Math.sqrt(Math.random()) * 980.0;
+                return { wx: 2880.0 + Math.cos(ang) * rad, wz: -16550.0 + Math.sin(ang) * rad, region: 'valsesia' };
+            } else if (hubRoll < 0.78) {
+                const rad = Math.sqrt(Math.random()) * 1150.0;
+                return { wx: 1850.0 + Math.cos(ang) * rad, wz: -17150.0 + Math.sin(ang) * rad, region: 'valsesia' };
+            }
+            const rad = Math.sqrt(Math.random()) * Math.min(maxR * 0.78, 1750.0);
+            return { wx: 2350.0 + Math.cos(ang) * rad, wz: -16850.0 + Math.sin(ang) * rad, region: 'valsesia' };
         }
-        if (roll < (includeBorgosesia ? 0.62 : 0.48)) {
-            // Tigris & Euphrates Headwaters + Mesopotamia Fertile Crescent
+        if (region === 'gibraltar') {
+            const rad = Math.sqrt(Math.random()) * 1100.0;
+            return { wx: -2100.0 + Math.cos(ang) * rad, wz: -12520.0 + Math.sin(ang) * rad, region: 'gibraltar' };
+        }
+        if (region === 'mesopotamia') {
             const rad = Math.sqrt(Math.random()) * (maxR * 0.95);
-            const ang = Math.random() * Math.PI * 2.0;
-            return {
-                wx: 14200.0 + Math.cos(ang) * rad,
-                wz: -13550.0 + Math.sin(ang) * rad * 1.15
-            };
+            return { wx: 14200.0 + Math.cos(ang) * rad, wz: -13550.0 + Math.sin(ang) * rad * 1.15, region: 'mesopotamia' };
         }
         // Cleito (r <= maxR) + 10 Surrounding Atlantean Islands (r = 3000..4650m)
         const onOuterIslands = (maxR > 1500.0 && Math.random() < 0.22);
         const rad = onOuterIslands
             ? (3000.0 + Math.random() * 1650.0)
             : (Math.sqrt(Math.random()) * maxR);
-        const ang = Math.random() * Math.PI * 2.0;
-        return {
-            wx: -10800.0 + Math.cos(ang) * rad,
-            wz: -10600.0 + Math.sin(ang) * rad
-        };
+        return { wx: -10800.0 + Math.cos(ang) * rad, wz: -10600.0 + Math.sin(ang) * rad, region: 'cleito' };
+    }
+
+    function sampleAtlantisPoint(maxR, includeBorgosesia = false) {
+        const roll = Math.random();
+        if (includeBorgosesia) {
+            if (roll < 0.24) return sampleRegionPoint('valsesia', maxR);
+            if (roll < 0.36) return sampleRegionPoint('gibraltar', maxR);
+            if (roll < 0.68) return sampleRegionPoint('mesopotamia', maxR);
+            return sampleRegionPoint('cleito', maxR);
+        }
+        // Strictly tropical/warm regions ONLY (for Coconut/Date Palms — NEVER Alps or Gibraltar!)
+        if (roll < 0.36) return sampleRegionPoint('mesopotamia', maxR);
+        return sampleRegionPoint('cleito', maxR);
     }
 
     // Ultra-fast analytical pre-filter + localized 3D isosurface lock (~30x faster startup!)
@@ -3805,16 +3919,17 @@ function spawnEnvironmentObjects(scene, terrain) {
         treesPlaced++;
     }
 
-    // Spawning loop for Clustered Coconut Palm Groves (beaches, lagoon islets & coastal slopes of 4x Cleito)
+    // Spawning loop for Clustered Coconut & Date Palm Groves (STRICTLY Cleito 29.8°N & low Tigris/Euphrates riverbanks < 127m — ZERO palms in Alps!)
     let attempts = 0;
     let treesPlaced = 0;
     while (treesPlaced < palmTreesCount && attempts < 18000) {
         attempts++;
         const maxR = (treesPlaced < palmTreesCount * 0.26) ? 980.0 : 2260.0;
-        const { wx, wz } = sampleAtlantisPoint(maxR);
-        const groundHeight = getFastGroundHeight(wx, wz, 120.35, 136.5);
+        const { wx, wz, region } = sampleAtlantisPoint(maxR, false);
+        const maxPalmY = (region === 'mesopotamia') ? 127.0 : 136.5;
+        const groundHeight = getFastGroundHeight(wx, wz, 120.35, maxPalmY);
 
-        if (groundHeight > 120.35 && groundHeight < 136.5 && isFarEnough(wx, wz, 3.8)) {
+        if (groundHeight > 120.35 && groundHeight < maxPalmY && isFarEnough(wx, wz, 3.8)) {
             placeSinglePalm(wx, wz, groundHeight);
 
             // Natural tropical palm grove clustering: 45% chance to sprout 1-2 companion palms nearby!
@@ -3825,8 +3940,8 @@ function spawnEnvironmentObjects(scene, terrain) {
                     const cDist = 3.2 + Math.random() * 2.8;
                     const cx = wx + Math.cos(cAng) * cDist;
                     const cz = wz + Math.sin(cAng) * cDist;
-                    const ch = getFastGroundHeight(cx, cz, 120.35, 136.5);
-                    if (ch > 120.35 && ch < 136.5 && isFarEnough(cx, cz, 2.9)) {
+                    const ch = getFastGroundHeight(cx, cz, 120.35, maxPalmY);
+                    if (ch > 120.35 && ch < maxPalmY && isFarEnough(cx, cz, 2.9)) {
                         placeSinglePalm(cx, cz, ch);
                     }
                 }
@@ -3837,18 +3952,57 @@ function spawnEnvironmentObjects(scene, terrain) {
     instancedPalmsLeaves.count = treesPlaced;
     instancedPalmsCoconuts.count = treesPlaced;
 
-    // Spawning loop for Realistic Tropical Broadleaf Trees (Species A Coastal Umbrella & Species B Rainforest Canopy)
+    // Spawning loop for Alpine Conifers (Spruce/Fir in Valsesia 45.7°N, Lebanon Cedars on Ararat/Taurus, Maritime Pines on Gibraltar 36°N)
+    attempts = 0;
+    let conifersPlaced = 0;
+    while (conifersPlaced < conifersCount && attempts < 26000) {
+        attempts++;
+        const cRoll = Math.random();
+        const cRegion = (cRoll < 0.64) ? 'valsesia' : ((cRoll < 0.85) ? 'mesopotamia' : 'gibraltar');
+        const { wx, wz } = sampleRegionPoint(cRegion, 2100.0);
+        const minConiferY = (cRegion === 'mesopotamia') ? 132.0 : 121.5;
+        const maxConiferY = (cRegion === 'gibraltar') ? 168.0 : 178.0;
+        const groundHeight = getFastGroundHeight(wx, wz, minConiferY, maxConiferY);
+
+        if (groundHeight >= minConiferY && groundHeight < maxConiferY && isFarEnough(wx, wz, 3.6)) {
+            const y = groundHeight - 0.18;
+            const rotationY = Math.random() * Math.PI * 2;
+            // Higher altitude spruces grow slightly more compact & wind-sculpted
+            const altCompact = (groundHeight > 158.0) ? 0.78 : 1.0;
+            const scXZ = (0.72 + Math.random() * 0.54) * altCompact;
+            const scY  = scXZ * (0.94 + Math.random() * 0.34);
+
+            tmpPos.set(wx, y, wz);
+            tmpScale.set(scXZ, scY, scXZ);
+            tmpQuat.setFromEuler(tmpEuler.set(0, rotationY, 0));
+            const matrix = new THREE.Matrix4().compose(tmpPos, tmpQuat, tmpScale);
+
+            instancedConifersTrunk.setMatrixAt(conifersPlaced, matrix);
+            instancedConifersFoliage.setMatrixAt(conifersPlaced, matrix);
+            coniferInstances.push({
+                x: wx, y: y, z: wz,
+                rotationY: rotationY,
+                scaleX: scXZ, scaleY: scY, scaleZ: scXZ
+            });
+            registerSpawnPos(wx, wz);
+            conifersPlaced++;
+        }
+    }
+    instancedConifersTrunk.count = conifersPlaced;
+    instancedConifersFoliage.count = conifersPlaced;
+
+    // Spawning loop for Broadleaf Trees (Rainforest Canopy in Cleito, Fertile Crescent Oaks in Mesopotamia, Valley Chestnuts/Beeches in lower Valsesia < 144m)
     attempts = 0;
     let pinesAPlaced = 0;
     let pinesBPlaced = 0;
     while ((pinesAPlaced + pinesBPlaced) < pineTreesCount && attempts < 22000) {
         attempts++;
         const maxR = ((pinesAPlaced + pinesBPlaced) < pineTreesCount * 0.25) ? 980.0 : 2245.0;
-        const { wx, wz } = sampleAtlantisPoint(maxR, true);
-        const groundHeight = getFastGroundHeight(wx, wz, 122.0, 158.0);
+        const { wx, wz, region } = sampleAtlantisPoint(maxR, true);
+        const maxBroadleafY = (region === 'valsesia') ? 144.0 : 158.0;
+        const groundHeight = getFastGroundHeight(wx, wz, 121.8, maxBroadleafY);
 
-        // Clothe Cleito's concentric rings, Mesopotamia & Borgosesia's Valsesia slopes (122.0m up to 158.0m) in lush canopy
-        if (groundHeight >= 122.0 && groundHeight < 158.0 && isFarEnough(wx, wz, 4.4)) {
+        if (groundHeight >= 121.8 && groundHeight < maxBroadleafY && isFarEnough(wx, wz, 4.4)) {
             const y = groundHeight - 0.16;
             const rotationY = Math.random() * Math.PI * 2;
             const scXZ = 0.80 + Math.random() * 0.52;
@@ -3984,6 +4138,8 @@ function spawnEnvironmentObjects(scene, terrain) {
     instancedPinesFoliage.instanceMatrix.needsUpdate = true;
     instancedPinesBTrunk.instanceMatrix.needsUpdate = true;
     instancedPinesBFoliage.instanceMatrix.needsUpdate = true;
+    instancedConifersTrunk.instanceMatrix.needsUpdate = true;
+    instancedConifersFoliage.instanceMatrix.needsUpdate = true;
     instancedRocks.instanceMatrix.needsUpdate = true;
 
     // Disable autoUpdate on instanced components as they are static
@@ -3994,6 +4150,8 @@ function spawnEnvironmentObjects(scene, terrain) {
     instancedPinesFoliage.matrixAutoUpdate = false;
     instancedPinesBTrunk.matrixAutoUpdate = false;
     instancedPinesBFoliage.matrixAutoUpdate = false;
+    instancedConifersTrunk.matrixAutoUpdate = false;
+    instancedConifersFoliage.matrixAutoUpdate = false;
     instancedRocks.matrixAutoUpdate = false;
 }
 

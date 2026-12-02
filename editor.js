@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { Water } from "three/addons/objects/Water.js";
 import { Sky } from "three/addons/objects/Sky.js";
-import { VoxelTerrain } from "./marching_cubes.js?v=0.220";
-import { createAtlantisCapital } from "./atlantis_capital.js?v=0.220";
-import { WorldRealismSystem } from "./world_realism.js?v=0.220";
-import { OrbitalPlanetSystem } from "./orbital_planet.js?v=0.220";
+import { VoxelTerrain } from "./marching_cubes.js?v=0.221";
+import { createAtlantisCapital } from "./atlantis_capital.js?v=0.221";
+import { WorldRealismSystem } from "./world_realism.js?v=0.221";
+// OrbitalPlanetSystem suspended for now per user request
 
 // ==========================================
 // EDITOR GAMEPLAY STATE & GLOBALS
@@ -502,7 +502,7 @@ async function init() {
     // Initialize World Realism System (5-Min Day/Night Cycle, Spawn Campfire, Twin Springs, Regional Wildlife)
     worldRealism = new WorldRealismSystem(scene, terrain, { isEditor: true });
     worldRealism.refreshCampfireHeight();
-    orbitalPlanet = new OrbitalPlanetSystem(scene, terrain, { isMobile: isMobileEditor });
+    orbitalPlanet = null; // Suspended for now
     initEditorCompass();
 
     // Foliage Group

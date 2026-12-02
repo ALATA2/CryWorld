@@ -75,6 +75,7 @@ export class WorldRealismSystem {
         this.seagulls = [];
         this.dolphins = [];
         this.reefFish = [];
+        this.seaTurtles = [];
 
         // Subtle Positional WebAudio (Campfire Crackle & Spring Water)
         this.audioCtx = null;
@@ -463,6 +464,101 @@ export class WorldRealismSystem {
         return ibex;
     }
 
+    _createAlpineDeerMesh() {
+        const deer = new THREE.Group();
+        const coatMat = new THREE.MeshStandardMaterial({ color: 0x8a5634, roughness: 0.88, flatShading: true });
+        const creamMat = new THREE.MeshStandardMaterial({ color: 0xdccab0, roughness: 0.90, flatShading: true });
+        const antlerMat = new THREE.MeshStandardMaterial({ color: 0x4e3c2c, roughness: 0.78, flatShading: true });
+        const darkMat = new THREE.MeshStandardMaterial({ color: 0x3a281d, roughness: 0.88, flatShading: true });
+
+        // Graceful Red Deer body (Cervo Alpino — Cervus elaphus)
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 1.38), coatMat);
+        body.position.set(0, 1.02, 0);
+        body.castShadow = true;
+        deer.add(body);
+
+        const rump = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.16), creamMat);
+        rump.position.set(0, 1.00, -0.68);
+        deer.add(rump);
+
+        // Tall arched neck & head pivot
+        const headPivot = new THREE.Group();
+        headPivot.position.set(0, 1.24, 0.62);
+
+        const neck = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.58, 0.28), coatMat);
+        neck.position.set(0, 0.24, 0.10);
+        neck.rotation.x = 0.24;
+        headPivot.add(neck);
+
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.44), coatMat);
+        head.position.set(0, 0.54, 0.24);
+        headPivot.add(head);
+
+        // Branching Crown Antlers (Palco di Corna)
+        const mainAntlerGeo = new THREE.CylinderGeometry(0.018, 0.030, 0.62, 5);
+        const tineGeo = new THREE.CylinderGeometry(0.012, 0.018, 0.26, 4);
+        for (const side of [-1, 1]) {
+            const beam = new THREE.Mesh(mainAntlerGeo, antlerMat);
+            beam.position.set(side * 0.18, 0.84, 0.12);
+            beam.rotation.z = -side * 0.42;
+            beam.rotation.x = -0.35;
+            headPivot.add(beam);
+
+            const tine = new THREE.Mesh(tineGeo, antlerMat);
+            tine.position.set(side * 0.24, 0.88, 0.22);
+            tine.rotation.z = -side * 0.22;
+            tine.rotation.x = 0.38;
+            headPivot.add(tine);
+        }
+        deer.add(headPivot);
+        deer.userData.headPivot = headPivot;
+
+        // 4 Slender Legs
+        const legs = [];
+        const legPositions = [
+            [-0.19, 0.42, 0.46],
+            [0.19, 0.42, 0.46],
+            [-0.19, 0.42, -0.46],
+            [0.19, 0.42, -0.46]
+        ];
+        for (let i = 0; i < 4; i++) {
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.84, 0.11), darkMat);
+            leg.position.set(legPositions[i][0], legPositions[i][1], legPositions[i][2]);
+            leg.castShadow = true;
+            deer.add(leg);
+            legs.push(leg);
+        }
+        deer.userData.legs = legs;
+        return deer;
+    }
+
+    _createSeaTurtleMesh() {
+        const turtle = new THREE.Group();
+        const shellMat = new THREE.MeshStandardMaterial({ color: 0x3b5c3a, roughness: 0.52, flatShading: true });
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0x5c7c48, roughness: 0.65, flatShading: true });
+
+        const shellGeo = new THREE.SphereGeometry(0.55, 7, 5);
+        shellGeo.scale(0.85, 0.34, 1.15);
+        const shell = new THREE.Mesh(shellGeo, shellMat);
+        turtle.add(shell);
+
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.16, 0.26), skinMat);
+        head.position.set(0, -0.02, 0.68);
+        turtle.add(head);
+
+        const flipperGeo = new THREE.BoxGeometry(0.58, 0.06, 0.20);
+        const leftFlipper = new THREE.Mesh(flipperGeo, skinMat);
+        leftFlipper.position.set(-0.56, -0.04, 0.22);
+        turtle.add(leftFlipper);
+        const rightFlipper = new THREE.Mesh(flipperGeo, skinMat);
+        rightFlipper.position.set(0.56, -0.04, 0.22);
+        turtle.add(rightFlipper);
+
+        turtle.userData.leftFlipper = leftFlipper;
+        turtle.userData.rightFlipper = rightFlipper;
+        return turtle;
+    }
+
     _createFishMesh(length = 0.65, colorHex = 0xc8963e) {
         const fish = new THREE.Group();
         const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35, metalness: 0.25, flatShading: true });
@@ -599,10 +695,26 @@ export class WorldRealismSystem {
             this.reefFish.push(rFish);
             this.atlantisWildlifeGroup.add(rFish);
         }
+
+        // 3. Tartarughe Marine Subtropicali nelle Lagune di Cleito (6 Atlantic Green Sea Turtles)
+        for (let i = 0; i < 6; i++) {
+            const turtle = this._createSeaTurtleMesh();
+            const ang = (i / 6) * Math.PI * 2.0 + 0.4;
+            const dist = 540.0 + (i % 3) * 610.0;
+            turtle.userData.cx = -10800.0 + Math.cos(ang) * dist;
+            turtle.userData.cz = -10600.0 + Math.sin(ang) * dist;
+            turtle.userData.rx = 26.0 + (i % 2) * 10.0;
+            turtle.userData.rz = 26.0 + (i % 3) * 8.0;
+            turtle.userData.depthY = 119.25 - (i % 3) * 0.35;
+            turtle.userData.speed = 0.24 + (i % 3) * 0.05;
+            turtle.userData.phase = i * 1.05;
+            this.seaTurtles.push(turtle);
+            this.atlantisWildlifeGroup.add(turtle);
+        }
         this.scene.add(this.atlantisWildlifeGroup);
 
         // --------------------------------------------------------------------
-        // REGION C: COLONNE D'ERCOLE / STRETTO DI GIBILTERRA (-2100, -12520)
+        // REGION C: COLONNE D'ERCOLE / STRETTO DI GIBILTERRA (-2100, -12520) — 36.0°N, 5.6°W
         // --------------------------------------------------------------------
         for (let i = 0; i < 8; i++) {
             const gull = this._createBirdMesh(1.65, 0xf5f8fa, 0x222a34, 0xffb300);
@@ -616,18 +728,30 @@ export class WorldRealismSystem {
             this.seagulls.push(gull);
             this.gibraltarWildlifeGroup.add(gull);
         }
+        // Delfini dello Stretto di Gibilterra (6 Mediterranean Dolphins cresting in the Strait)
+        for (let i = 0; i < 6; i++) {
+            const dolphin = this._createFishMesh(2.05, 0x456e8c);
+            dolphin.userData.orbitCenter = new THREE.Vector2(-2100.0, -12460.0);
+            dolphin.userData.orbitR = 95.0 + (i % 3) * 55.0;
+            dolphin.userData.angle = (i / 6) * Math.PI * 2.0;
+            dolphin.userData.speed = 0.045 + (i % 3) * 0.008;
+            dolphin.userData.phase = i * 1.25;
+            this.dolphins.push(dolphin);
+            this.gibraltarWildlifeGroup.add(dolphin);
+        }
         this.scene.add(this.gibraltarWildlifeGroup);
 
         // --------------------------------------------------------------------
-        // REGION D: VALSESIA — BORGOSESIA (2950,-15650), VARALLO (2860,-16475), ALAGNA (1630,-16820) & MONTE ROSA
+        // REGION D: VALSESIA REALE — BORGOSESIA (2943,-16254), VARALLO (2857,-17003), ALAGNA (1151,-17286) & MONTE ROSA (775,-17936)
         // --------------------------------------------------------------------
-        // 1. Aquile Reali del Monte Rosa e della Valsesia (8 Alpine Golden Eagles)
+        // 1. Aquile Reali del Monte Rosa e della Valsesia (10 Alpine Golden Eagles)
         const borgoEagleCenters = [
-            { x: 2950.0, z: -15650.0, baseAlt: 185.0, r: 95.0 },  // Over Borgosesia & Monte Fenera
-            { x: 2860.0, z: -16475.0, baseAlt: 195.0, r: 105.0 }, // Over Varallo & Sacro Monte
-            { x: 1120.0, z: -17075.0, baseAlt: 274.0, r: 165.0 }  // Circling Snowy Monte Rosa Massif (above Alagna)
+            { x: 2943.0, z: -16254.0, baseAlt: 184.0, r: 95.0 },  // Over Borgosesia & Monte Fenera
+            { x: 2857.0, z: -17003.0, baseAlt: 196.0, r: 105.0 }, // Over Varallo & Sacro Monte
+            { x: 1151.0, z: -17286.0, baseAlt: 215.0, r: 120.0 }, // Over Alagna Valsesia
+            { x: 775.0,  z: -17936.0, baseAlt: 274.0, r: 165.0 }  // Circling Snowy Monte Rosa Massif
         ];
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 10; i++) {
             const center = borgoEagleCenters[i % borgoEagleCenters.length];
             const eagle = this._createBirdMesh(2.45, 0x4d3319, 0x221509, 0xe5b528);
             eagle.userData.cx = center.x + (Math.sin(i * 1.9) * 30.0);
@@ -641,14 +765,37 @@ export class WorldRealismSystem {
             this.borgosesiaWildlifeGroup.add(eagle);
         }
 
-        // 2. Stambecchi delle Alpi Valsesiane (6 Alpine Ibex on Valsesia, Varallo & Alagna/Monte Rosa slopes)
+        // 2. Cervi Alpini (8 Red Deer in Borgosesia/Varallo/Alagna woods) & Stambecchi (6 Alpine Ibex on Monte Rosa/Fenera)
+        const borgoDeerSpots = [
+            { x: 2985.0, z: -16270.0 },
+            { x: 2910.0, z: -16320.0 },
+            { x: 3020.0, z: -16215.0 },
+            { x: 2880.0, z: -16960.0 },
+            { x: 2820.0, z: -17030.0 },
+            { x: 2450.0, z: -17120.0 },
+            { x: 1220.0, z: -17250.0 },
+            { x: 3490.0, z: -16940.0 }  // Bosco del Lago d'Orta
+        ];
+        for (let i = 0; i < borgoDeerSpots.length; i++) {
+            const spot = borgoDeerSpots[i];
+            const deer = this._createAlpineDeerMesh();
+            const groundY = this._sampleTerrainHeight(spot.x, spot.z);
+            deer.position.set(spot.x, groundY, spot.z);
+            deer.userData.homeX = spot.x;
+            deer.userData.homeZ = spot.z;
+            deer.userData.phase = i * 1.15;
+            deer.userData.walkRadius = 7.0 + (i % 3) * 2.5;
+            this.ibexHerd.push(deer);
+            this.borgosesiaWildlifeGroup.add(deer);
+        }
+
         const borgoIbexSpots = [
-            { x: 2995.0, z: -15665.0 },
-            { x: 3025.0, z: -15640.0 },
-            { x: 2890.0, z: -16420.0 },
-            { x: 2810.0, z: -16510.0 },
-            { x: 1680.0, z: -16780.0 },
-            { x: 1560.0, z: -16860.0 }
+            { x: 3060.0, z: -16380.0 }, // Monte Fenera crags
+            { x: 3110.0, z: -16420.0 },
+            { x: 2740.0, z: -17080.0 }, // Varallo ridges
+            { x: 1120.0, z: -17360.0 }, // Alagna high ledges
+            { x: 980.0,  z: -17620.0 }, // Monte Rosa approach
+            { x: 890.0,  z: -17740.0 }
         ];
         for (let i = 0; i < borgoIbexSpots.length; i++) {
             const spot = borgoIbexSpots[i];
@@ -663,14 +810,14 @@ export class WorldRealismSystem {
             this.borgosesiaWildlifeGroup.add(ibex);
         }
 
-        // 3. Trote Marmorate e Fario del Fiume Sesia (14 Alpine River Trout swimming between Borgosesia & Varallo)
-        for (let i = 0; i < 14; i++) {
-            const baseZ = -15610.0 - i * 60.0;
+        // 3. Trote Marmorate e Fario del Fiume Sesia e Lago d'Orta (16 Alpine Trout)
+        for (let i = 0; i < 16; i++) {
+            const inOrta = (i >= 10);
             const fish = this._createFishMesh(0.54 + (i % 3) * 0.10, (i % 2 === 0) ? 0x8ea885 : 0xb89b6a);
-            fish.userData.cx = 2870.0;
-            fish.userData.cz = baseZ;
-            fish.userData.rx = 6.0 + (i % 3) * 1.8;
-            fish.userData.rz = 12.0 + (i % 3) * 4.0;
+            fish.userData.cx = inOrta ? (3571.0 + (i - 13) * 18.0) : (2920.0 - i * 8.0);
+            fish.userData.cz = inOrta ? (-16966.0 + (i - 12) * 35.0) : (-16240.0 - i * 75.0);
+            fish.userData.rx = inOrta ? 16.0 : (6.0 + (i % 3) * 1.8);
+            fish.userData.rz = inOrta ? 22.0 : (12.0 + (i % 3) * 4.0);
             fish.userData.depthY = 118.45 + (i % 3) * 0.30;
             fish.userData.speed = 0.72 + (i % 4) * 0.12;
             fish.userData.phase = i * 0.83;
@@ -687,7 +834,7 @@ export class WorldRealismSystem {
         const distFire = cameraPos.distanceTo(this.campfirePos);
         const distSprings = Math.min(
             Math.hypot(cameraPos.x - 14200.0, cameraPos.z - (-13760.0)),
-            Math.hypot(cameraPos.x - 2872.0, cameraPos.z - (-15650.0)) // Fiume Sesia at Borgosesia
+            Math.hypot(cameraPos.x - 2943.0, cameraPos.z - (-16254.0)) // Fiume Sesia at Borgosesia
         );
 
         // Only initialize WebAudio when player is near the campfire/springs and sound is unmuted
@@ -986,8 +1133,8 @@ export class WorldRealismSystem {
         }
 
         // 3. Animate Regional Wildlife (Only active in current geographic zone -> Zero CPU waste!)
-        const distBorgosesia = Math.hypot(cameraPos.x - 2550.0, cameraPos.z - (-16150.0));
-        const inBorgosesia = distBorgosesia < 3600.0;
+        const distBorgosesia = Math.hypot(cameraPos.x - 2350.0, cameraPos.z - (-16850.0));
+        const inBorgosesia = distBorgosesia < 4200.0;
         this.mesopotamiaWildlifeGroup.visible = inMesopotamia;
         this.borgosesiaWildlifeGroup.visible = inBorgosesia;
 
@@ -1075,7 +1222,7 @@ export class WorldRealismSystem {
             const t = this.elapsedTime;
             for (let i = 0; i < this.seagulls.length; i++) {
                 const gull = this.seagulls[i];
-                if (!gull.parent.visible) continue;
+                if (!gull.parent || !gull.parent.visible) continue;
                 const ud = gull.userData;
                 const ang = t * ud.speed + ud.phase;
                 gull.position.set(
@@ -1088,13 +1235,11 @@ export class WorldRealismSystem {
                 gull.userData.leftWing.rotation.z = flap;
                 gull.userData.rightWing.rotation.z = -flap;
             }
-        }
 
-        if (inAtlantis) {
-            const t = this.elapsedTime;
-            // Dolphins swimming & gracefully cresting in Cleito's concentric lagoons
+            // Dolphins swimming & gracefully cresting in Cleito's lagoons and the Strait of Gibraltar
             for (let i = 0; i < this.dolphins.length; i++) {
                 const d = this.dolphins[i];
+                if (!d.parent || !d.parent.visible) continue;
                 const ud = d.userData;
                 ud.angle += dt * ud.speed;
                 const crest = Math.sin(t * 1.45 + ud.phase);
@@ -1108,7 +1253,10 @@ export class WorldRealismSystem {
                 d.rotation.x = -Math.cos(t * 1.45 + ud.phase) * 0.28;
                 d.userData.tail.rotation.x = Math.sin(t * 6.5 + ud.phase) * 0.32;
             }
+        }
 
+        if (inAtlantis) {
+            const t = this.elapsedTime;
             // Coral Reef Fish in Cleito's shallow lagoons
             for (let i = 0; i < this.reefFish.length; i++) {
                 const rf = this.reefFish[i];
@@ -1121,6 +1269,22 @@ export class WorldRealismSystem {
                 );
                 rf.rotation.y = Math.atan2(-Math.sin(ang), Math.cos(ang));
                 rf.userData.tail.rotation.y = Math.sin(t * 10.0 + ud.phase) * 0.38;
+            }
+
+            // Subtropical Sea Turtles gliding in Cleito's warm lagoons
+            for (let i = 0; i < this.seaTurtles.length; i++) {
+                const tr = this.seaTurtles[i];
+                const ud = tr.userData;
+                const ang = t * ud.speed + ud.phase;
+                tr.position.set(
+                    ud.cx + Math.cos(ang) * ud.rx,
+                    ud.depthY + Math.sin(t * 0.9 + ud.phase) * 0.18,
+                    ud.cz + Math.sin(ang) * ud.rz
+                );
+                tr.rotation.y = Math.atan2(-Math.sin(ang) * ud.rx, Math.cos(ang) * ud.rz);
+                const stroke = Math.sin(t * 2.4 + ud.phase) * 0.36;
+                tr.userData.leftFlipper.rotation.z = stroke;
+                tr.userData.rightFlipper.rotation.z = -stroke;
             }
         }
 

@@ -7,12 +7,12 @@ import {
     VALSESIA_WORLD_Z_MIN,
     VALSESIA_WORLD_Z_MAX,
     getValsesiaDemArray
-} from './valsesia_dem.js?v=0.220';
+} from './valsesia_dem.js?v=0.221';
 import {
     EARTH_DEM_W,
     EARTH_DEM_H,
     getGlobalEarthDem
-} from './earth_global_dem.js?v=0.220';
+} from './earth_global_dem.js?v=0.221';
 
 // ==========================================
 // PERLIN NOISE GENERATOR
@@ -796,74 +796,96 @@ export class VoxelTerrain {
                  float nFine  = (uMobilePerf > 0.5) ? nMed : mcNoise3(mcPosW * 1.15);
                  float nMicro = (uMobilePerf > 0.5) ? 0.5 : mcNoise3(mcPosW * 5.2);
 
-                 // 1. Natural Warm Coastal Cliffs (ONLY on genuinely steep >57 deg bluffs — zero grey/black blotches on hills!)
+                 // 1. Stratified Realistic Cliffs (Alpine Granite in Alps/Peaks, Warm Limestone in Med/Atlantis)
+                 float latDeg = clamp(-vMCWorldPos.z / 355.55, -85.0, 85.0);
+                 float inAlps = smoothstep(42.0, 44.8, latDeg) * (1.0 - smoothstep(49.0, 52.0, latDeg));
+                 float alpinePeakMask = clamp(inAlps + smoothstep(158.0, 178.0, wy), 0.0, 1.0);
+
                  float ridgeFrac1 = 1.0 - abs(mcNoise3(mcPosW * vec3(0.11, 0.15, 0.11)) * 2.0 - 1.0);
                  float ridgeFrac2 = (uMobilePerf > 0.5) ? nMed : (1.0 - abs(mcNoise3(mcPosW * 0.45 + 3.7) * 2.0 - 1.0));
-                 float rockCrevice = smoothstep(0.25, 0.78, ridgeFrac1 * 0.62 + ridgeFrac2 * 0.38);
+                 float strataBand = 0.5 + 0.5 * sin(wy * 0.42 + nMacro * 6.5);
+                 float rockCrevice = smoothstep(0.22, 0.80, ridgeFrac1 * 0.56 + ridgeFrac2 * 0.34 + strataBand * 0.12);
 
-                 // Strictly expose coastal rock ONLY on near-vertical cliff walls (slope < 0.54, i.e. > 57 degrees)
-                 float rockMask = smoothstep(0.54, 0.30, slope);
+                 // Expose rock on genuinely steep slopes (slightly earlier on high alpine peaks for realistic crags)
+                 float rockSlopeStart = mix(0.54, 0.64, alpinePeakMask);
+                 float rockMask = smoothstep(rockSlopeStart, 0.30, slope);
 
-                 vec3 darkCreviceRock = vec3(0.145, 0.138, 0.125); // Soft warm limestone shadow (never black spots!)
-                 vec3 weatheredRock   = vec3(0.275, 0.252, 0.218); // Warm coastal sandstone/limestone body
-                 vec3 sunlitOchreRock = vec3(0.425, 0.380, 0.305); // Sun-kissed golden-ochre rock highlight
+                 vec3 darkCreviceRock = mix(vec3(0.145, 0.138, 0.125), vec3(0.115, 0.122, 0.138), alpinePeakMask);
+                 vec3 weatheredRock   = mix(vec3(0.275, 0.252, 0.218), vec3(0.245, 0.255, 0.272), alpinePeakMask);
+                 vec3 sunlitOchreRock = mix(vec3(0.425, 0.380, 0.305), vec3(0.430, 0.440, 0.460), alpinePeakMask);
                  vec3 rockCol = mix(darkCreviceRock, weatheredRock, smoothstep(0.18, 0.62, rockCrevice));
-                 rockCol = mix(rockCol, sunlitOchreRock, smoothstep(0.52, 0.90, rockCrevice * 0.72 + nMed * 0.35) * 0.68 + nMicro * 0.10);
+                 rockCol = mix(rockCol, sunlitOchreRock, smoothstep(0.50, 0.90, rockCrevice * 0.72 + nMed * 0.35) * 0.70 + nMicro * 0.10);
+                 rockCol *= (0.90 + 0.18 * strataBand);
 
-                 // Lush creeping emerald moss & tropical vines clinging to cliff ledges
-                 float ledgeMoss = smoothstep(0.34, 0.58, slope) * smoothstep(0.36, 0.70, nMacro * 0.65 + nMed * 0.35) * smoothstep(121.5, 126.5, wy);
-                 rockCol = mix(rockCol, vec3(0.045, 0.205, 0.032), ledgeMoss * 0.78);
+                 // Lush creeping moss on lower cliff ledges, and alpine snow dusting on high cliff ledges
+                 float ledgeMoss = smoothstep(0.34, 0.58, slope) * smoothstep(0.36, 0.70, nMacro * 0.65 + nMed * 0.35) * smoothstep(121.5, 126.5, wy) * (1.0 - smoothstep(158.0, 174.0, wy));
+                 vec3 mossCol = mix(vec3(0.045, 0.205, 0.032), vec3(0.042, 0.155, 0.038), alpinePeakMask);
+                 rockCol = mix(rockCol, mossCol, ledgeMoss * 0.78);
 
-                 // 2. Vibrant, Sun-Drenched Tropical Canopy Turf, Emerald Hills & Sunlit Clearings (Linear RGB)
-                 vec3 deepJungleShadow = vec3(0.028, 0.160, 0.026);
-                 vec3 emeraldTurf      = vec3(0.068, 0.290, 0.038);
-                 vec3 warmSunlitGrass  = vec3(0.175, 0.390, 0.055);
-                 vec3 vegCol = mix(deepJungleShadow, emeraldTurf, smoothstep(0.22, 0.68, nMacro));
-                 vegCol = mix(vegCol, warmSunlitGrass, smoothstep(0.42, 0.80, nMed) * 0.65);
-                 vegCol *= (0.88 + 0.24 * nFine);
+                 float highLedgeSnow = smoothstep(166.0, 184.0, wy) * smoothstep(0.40, 0.68, slope + (nMed - 0.5) * 0.18);
+                 vec3 alpineSnowCol = mix(vec3(0.76, 0.84, 0.95), vec3(0.96, 0.98, 1.00), smoothstep(0.35, 0.85, slope) * 0.75 + nFine * 0.25);
+                 rockCol = mix(rockCol, alpineSnowCol, highLedgeSnow * 0.90);
 
-                 // 3. Luminous Ivory-Gold Coral Beach Sand with Wet Glossy Swash Band
+                 // 2. Latitude-Accurate Vegetation Turf (Tropical Emerald vs. Alpine Pine/Meadow vs. Med Olive)
+                 vec3 deepJungleShadow = mix(vec3(0.028, 0.160, 0.026), vec3(0.022, 0.105, 0.032), inAlps);
+                 vec3 emeraldTurf      = mix(vec3(0.068, 0.290, 0.038), vec3(0.048, 0.210, 0.042), inAlps);
+                 vec3 warmSunlitGrass  = mix(vec3(0.175, 0.390, 0.055), vec3(0.135, 0.285, 0.058), inAlps);
+                 vec3 vegCol = mix(deepJungleShadow, emeraldTurf, smoothstep(0.20, 0.68, nMacro));
+                 vegCol = mix(vegCol, warmSunlitGrass, smoothstep(0.42, 0.82, nMed) * 0.68);
+                 // Upper alpine tundra / heather transition above treeline (152m .. 176m)
+                 float alpineHeather = inAlps * smoothstep(150.0, 174.0, wy);
+                 vec3 heatherCol = mix(vec3(0.16, 0.20, 0.065), vec3(0.28, 0.24, 0.12), nMed);
+                 vegCol = mix(vegCol, heatherCol, alpineHeather * 0.72);
+                 vegCol *= (0.86 + 0.28 * nFine);
+
+                 // 3. Shoreline Material: Ivory-Gold Coral Sand in Tropics/Med vs. Alpine River Pebbles in Alps
                  vec3 ivorySand = vec3(0.90, 0.76, 0.49);
                  vec3 goldenSand = vec3(0.70, 0.53, 0.28);
-                 vec3 drySand = mix(ivorySand, goldenSand, nMed * 0.55 + nMicro * 0.25);
+                 vec3 alpinePebble = mix(vec3(0.34, 0.33, 0.31), vec3(0.50, 0.48, 0.44), nMed * 0.6 + nFine * 0.4);
+                 vec3 drySand = mix(mix(ivorySand, goldenSand, nMed * 0.55 + nMicro * 0.25), alpinePebble, inAlps);
                  float wetZone = smoothstep(121.25, 119.95, wy);
                  vec3 sandCol = mix(drySand, drySand * vec3(0.48, 0.45, 0.40), wetZone);
 
                  float rAtlantis   = length(vMCWorldPos.xz - vec2(-10800.0, -10600.0));
                  float rTigris     = length(vMCWorldPos.xz - vec2(14200.0, -13800.0));
-                 float rBorgosesia = length(vMCWorldPos.xz - vec2(2600.0, -16100.0));
+                 float rBorgosesia = length(vMCWorldPos.xz - vec2(2600.0, -16800.0));
 
-                 // 4. Continuous Seamless Shading from Coral Reef (< 120m) -> Soft Dune Scrub -> Lush Green Hills (ZERO sharp line!)
+                 // 4. Continuous Seamless Shading from Underwater Bed -> Shoreline -> Biome Surface -> Alpine Snow
                  if (wy < 120.0) {
                      float waterDepth = 120.0 - wy;
                      float coralPatch = smoothstep(0.40, 0.65, mcFbm3(mcPosW * 0.09) * 0.7 + nMed * 0.3);
                      vec3 wetShoreSand = drySand * vec3(0.55, 0.62, 0.58);
-                     vec3 lagoonSand   = vec3(0.10, 0.64, 0.62) * (0.90 + 0.20 * nFine);
+                     vec3 lagoonSand   = mix(vec3(0.10, 0.64, 0.62), vec3(0.10, 0.26, 0.32), inAlps) * (0.90 + 0.20 * nFine);
                      vec3 sandByDepth  = mix(wetShoreSand, lagoonSand, clamp(waterDepth / 3.2, 0.0, 1.0));
                      vec3 coralCol     = mix(vec3(0.012, 0.065, 0.085), vec3(0.038, 0.13, 0.10), nMed);
-                     float coralDepthMask = smoothstep(0.55, 2.2, waterDepth);
+                     float coralDepthMask = smoothstep(0.55, 2.2, waterDepth) * (1.0 - inAlps * 0.85);
                      vec3 shallowBed   = mix(sandByDepth, coralCol, coralPatch * 0.86 * coralDepthMask);
                      float deepFade    = clamp(waterDepth / 19.0, 0.0, 1.0);
                      diffuseColor.rgb  = mix(shallowBed, diffuseColor.rgb * (0.75 + 0.35 * nMed), deepFade);
                  } else {
-                     // Wide, domain-warped organic transition (121.2m .. 128.8m) with pioneer grass tufts & sandy hollows!
+                     // Wide, domain-warped organic transition (121.2m .. 128.8m) with pioneer grass tufts & hollows
                      float duneWarp = (nMacro - 0.5) * 5.8 + (nMed - 0.5) * 3.0 + (nFine - 0.5) * 1.4;
                      float gentleCoveBoost = smoothstep(0.75, 0.96, slope) * 1.8;
                      float effCoastalY = wy + duneWarp - gentleCoveBoost;
 
-                     // Stage A: Dry beach sand -> dappled pioneer coastal scrub / emerald dune grass tufts
+                     // Stage A: Shoreline sand/pebbles -> dappled pioneer scrub / riverside grass
                      float scrubBlend = smoothstep(121.2, 125.4, effCoastalY);
                      float tuftPatches = smoothstep(0.40, 0.66, nMed * 0.62 + nFine * 0.38) * smoothstep(120.8, 123.5, wy);
-                     vec3 duneScrubCol = mix(vec3(0.22, 0.29, 0.075), vegCol, 0.68);
+                     vec3 duneScrubCol = mix(vec3(0.22, 0.29, 0.075), vegCol, 0.72);
                      vec3 sandToScrub  = mix(sandCol, duneScrubCol, clamp(scrubBlend * 0.78 + tuftPatches * 0.55, 0.0, 1.0));
 
-                     // Stage B: Pioneer dune scrub -> lush emerald canopy turf ONLY in tropical Cleito & Mesopotamia (Alps keep natural biome colors!)
+                     // Stage B: Pioneer scrub -> rich latitude-accurate inland surface
                      float fullVegBlend = smoothstep(123.2, 128.2, effCoastalY);
                      float inCleito = 1.0 - smoothstep(4600.0, 5200.0, rAtlantis);
                      float inMesopotamia = (1.0 - smoothstep(3800.0, 4800.0, rTigris)) * (1.0 - smoothstep(178.0, 198.0, wy));
-                     float isTropicalOrForest = smoothstep(0.04, 0.24, diffuseColor.g - diffuseColor.r * 0.65) * (1.0 - smoothstep(155.0, 175.0, wy));
-                     float coastalTropical = max(max(inCleito, inMesopotamia), isTropicalOrForest * 0.65);
-                     vec3 inlandSurface = mix(diffuseColor.rgb * (0.90 + 0.22 * nMed), vegCol, coastalTropical * 0.92);
+                     float isTropicalOrForest = smoothstep(0.04, 0.24, diffuseColor.g - diffuseColor.r * 0.65) * (1.0 - smoothstep(162.0, 182.0, wy));
+                     float coastalTropical = max(max(inCleito, inMesopotamia), max(inAlps * (1.0 - smoothstep(166.0, 182.0, wy)) * 0.78, isTropicalOrForest * 0.65));
+                     vec3 inlandSurface = mix(diffuseColor.rgb * (0.88 + 0.24 * nMed), vegCol, coastalTropical * 0.88);
+
+                     // Stage C: Alpine high-altitude snowpack with crisp slope-aware shading (Monte Rosa / Ararat / Alps)
+                     float snowLine = mix(194.0, 174.0, inAlps) + (nMacro - 0.5) * 10.0;
+                     float snowMask = smoothstep(snowLine, snowLine + 16.0, wy) * smoothstep(0.42, 0.74, slope);
+                     inlandSurface = mix(inlandSurface, alpineSnowCol, snowMask * 0.94);
 
                      vec3 organicGround = mix(sandToScrub, inlandSurface, fullVegBlend);
                      diffuseColor.rgb = mix(organicGround, rockCol, rockMask);
@@ -901,7 +923,9 @@ export class VoxelTerrain {
                 '#include <roughnessmap_fragment>',
                 `#include <roughnessmap_fragment>
                  float shorelineGloss = smoothstep(121.2, 119.9, vMCWorldPos.y) * step(119.8, vMCWorldPos.y);
-                 roughnessFactor = mix(roughnessFactor, 0.22, shorelineGloss);`
+                 float snowSparkle = smoothstep(175.0, 192.0, vMCWorldPos.y) * smoothstep(0.45, 0.78, clamp(vMCTerrainNormal.y, 0.0, 1.0));
+                 roughnessFactor = mix(roughnessFactor, 0.56, snowSparkle);
+                 roughnessFactor = mix(roughnessFactor, 0.20, shorelineGloss);`
             );
         };
 
