@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { VoxelTerrain } from './marching_cubes.js?v=0.216';
-import { WaterSystem } from './water_system.js?v=0.216';
-import { createAtlantisCapital } from './atlantis_capital.js?v=0.216';
-import { WorldRealismSystem } from './world_realism.js?v=0.216';
-import { OrbitalPlanetSystem } from './orbital_planet.js?v=0.216';
+import { VoxelTerrain } from './marching_cubes.js?v=0.217';
+import { WaterSystem } from './water_system.js?v=0.217';
+import { createAtlantisCapital } from './atlantis_capital.js?v=0.217';
+import { WorldRealismSystem } from './world_realism.js?v=0.217';
+import { OrbitalPlanetSystem } from './orbital_planet.js?v=0.217';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ==========================================
@@ -1324,10 +1324,10 @@ function teleportToRegion(regionKey) {
         targetYaw = 1.57;
         label = '🏛️ Colonne d\'Ercole (Stretto di Gibilterra)';
     } else if (regionKey === 'borgosesia') {
-        targetX = 2950.0; // Conca di Borgosesia — Valsesia, Fiume Sesia & Monte Rosa (Piemonte, Italia)
-        targetZ = -15275.0;
-        targetYaw = 0.72; // Looking NW up the Valsesia valley toward the Sesia River & Monte Rosa massif
-        label = '🌲 Borgosesia — Valsesia, Fiume Sesia & Monte Rosa (Italia)';
+        targetX = 2950.0; // Borgosesia — Porta della Valsesia (45.7169°N, 8.2764°E) -> Varallo -> Alagna -> Monte Rosa
+        targetZ = -15650.0;
+        targetYaw = 0.22; // Looking North-Northwest straight up the Valsesia valley toward Varallo, Alagna & Monte Rosa
+        label = '🌲 Borgosesia — Valsesia, Varallo, Alagna & Monte Rosa (Italia)';
     }
 
     const destPos = new THREE.Vector3(targetX, 240.0, targetZ);
@@ -3667,7 +3667,7 @@ function spawnEnvironmentObjects(scene, terrain) {
     function isArchitecturallyClear(wx, wz) {
         // Keep clear of the immediate player spawn terrace at Tigris & Euphrates Headwaters and Borgosesia landing terrace
         if (Math.hypot(wx - 14200.0, wz - (-13775.0)) < 14.0) return false;
-        if (Math.hypot(wx - 2950.0, wz - (-15275.0)) < 14.0) return false;
+        if (Math.hypot(wx - 2950.0, wz - (-15650.0)) < 14.0) return false;
 
         const ax = wx - (-10800.0);
         const az = wz - (-10600.0);
@@ -3713,12 +3713,12 @@ function spawnEnvironmentObjects(scene, terrain) {
     function sampleAtlantisPoint(maxR, includeBorgosesia = false) {
         const roll = Math.random();
         if (includeBorgosesia && roll < 0.24) {
-            // Borgosesia — Valsesia, Fiume Sesia & Monte Fenera / Monte Rosa slopes (Piemonte, Italy)
-            const rad = Math.sqrt(Math.random()) * Math.min(maxR * 0.85, 1950.0);
+            // Valsesia — Borgosesia -> Varallo -> Alagna & Monte Fenera / Monte Rosa slopes (Piemonte, Italy)
+            const rad = Math.sqrt(Math.random()) * Math.min(maxR * 0.95, 2200.0);
             const ang = Math.random() * Math.PI * 2.0;
             return {
-                wx: 2950.0 + Math.cos(ang) * rad,
-                wz: -15300.0 + Math.sin(ang) * rad
+                wx: 2550.0 + Math.cos(ang) * rad,
+                wz: -16150.0 + Math.sin(ang) * rad
             };
         }
         if (roll < (includeBorgosesia ? 0.62 : 0.48)) {

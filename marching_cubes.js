@@ -676,7 +676,7 @@ export class VoxelTerrain {
         // Planetary Earth-like Generation Variables (Fully Configurable — Lunar-Scale Globe R = 1800 km)
         this.atlantisCenter   = { x: -10800.0, z: -10600.0 }; // Center of the North Atlantic Ocean
         this.tigrisSpawn      = { x:  14200.0, z: -13800.0 }; // Headwaters of the Tigris & Euphrates (Armenian Highland / Mount Ararat)
-        this.borgosesiaCenter = { x:   2950.0, z: -15300.0 }; // Borgosesia — Valsesia, Sesia River & Monte Rosa (Piemonte, Italy)
+        this.borgosesiaCenter = { x:   2950.0, z: -15650.0 }; // Borgosesia — Valsesia (45.7169°N, 8.2764°E), Varallo, Alagna & Monte Rosa
         this.planetaryConfig = {
             planetRadiusKm: 1800,           // Planet radius in kilometers (Lunar scale!)
             equatorZ: 0,                    // Z-coordinate of Equator
@@ -817,7 +817,7 @@ export class VoxelTerrain {
 
                  float rAtlantis   = length(vMCWorldPos.xz - vec2(-10800.0, -10600.0));
                  float rTigris     = length(vMCWorldPos.xz - vec2(14200.0, -13800.0));
-                 float rBorgosesia = length(vMCWorldPos.xz - vec2(2950.0, -15300.0));
+                 float rBorgosesia = length(vMCWorldPos.xz - vec2(2600.0, -16100.0));
 
                  // 4. Continuous Seamless Shading from Coral Reef (< 120m) -> Soft Dune Scrub -> Lush Green Hills (ZERO sharp line!)
                  if (wy < 120.0) {
@@ -1011,7 +1011,8 @@ export class VoxelTerrain {
             // EUROPE & SCANDINAVIA & IBERIA
             { cx: -0.02, cz: -0.45, rx: 0.06, rz: 0.06, rot:  0.05, w: 0.98, h:  9.5 }, // Iberia (North of Gibraltar)
             { cx:  0.07, cz: -0.54, rx: 0.14, rz: 0.11, rot: -0.08, w: 1.00, h:  9.0 }, // Western & Central Europe
-            { cx:  0.05, cz: -0.44, rx: 0.03, rz: 0.06, rot:  0.35, w: 0.96, h:  9.5 }, // Italy Peninsula
+            { cx:  0.048, cz: -0.490, rx: 0.085, rz: 0.068, rot: 0.04, w: 1.00, h: 9.5 }, // Northern Italy, Piedmont / Valsesia & Pianura Padana (landlocked!)
+            { cx:  0.055, cz: -0.425, rx: 0.032, rz: 0.055, rot: 0.35, w: 0.96, h: 9.5 }, // Central & Southern Italy Peninsula
             { cx:  0.11, cz: -0.44, rx: 0.04, rz: 0.05, rot:  0.10, w: 0.96, h: 10.5 }, // Greece & Balkans
             { cx:  0.09, cz: -0.68, rx: 0.11, rz: 0.10, rot:  0.25, w: 0.98, h: 12.5 }, // Scandinavia
             { cx:  0.22, cz: -0.58, rx: 0.18, rz: 0.14, rot:  0.00, w: 1.00, h:  8.5 }, // Eastern Europe / Russia
@@ -1054,8 +1055,8 @@ export class VoxelTerrain {
         const seaCarves = [
             // Strait of Gibraltar / Pillars of Heracles (worldX = -2100m, worldZ = -12750m -> nx = -0.033, nz = -0.398)
             { cx: -0.033, cz: -0.398, rx: 0.035, rz: 0.022, rot: 0.0, c: 1.0 },
-            // Western & Central Mediterranean Basin
-            { cx:  0.025, cz: -0.400, rx: 0.065, rz: 0.038, rot: 0.05, c: 1.0 },
+            // Western & Central Mediterranean Basin (kept well South of Northern Italy / Pianura Padana!)
+            { cx:  0.025, cz: -0.372, rx: 0.062, rz: 0.032, rot: 0.05, c: 1.0 },
             // Eastern Mediterranean Basin (Levant / Cyprus / Crete)
             { cx:  0.115, cz: -0.392, rx: 0.068, rz: 0.040, rot: -0.04, c: 1.0 },
             // Black Sea (North of Anatolia)
@@ -1322,17 +1323,18 @@ export class VoxelTerrain {
     }
 
     // =========================================================
-    // BORGOSESIA — VALSESIA, FIUME SESIA, MONTE ROSA & MONTE FENERA (PIEMONTE, ITALIA)
-    // High-resolution analytical terrain sculpting around (worldX = 2950, worldZ = -15300)
+    // VALSESIA — BORGOSESIA (45.72°N 8.28°E), VARALLO (45.81°N 8.26°E),
+    // ALAGNA VALSESIA (45.85°N 7.94°E), FIUME SESIA & MONTE ROSA (PIEMONTE, ITALIA)
+    // 100% landlocked Alpine valley opening southward into the green Pianura Padana!
     // =========================================================
     getBorgosesiaRegion(x, z) {
-        const borgoVX = 983.33333333; // 2950.0m / 3.0
-        const borgoVZ = -5100.0;      // -15300.0m / 3.0
+        const borgoVX = 983.33333333;   // 2950.0m / 3.0 (Borgosesia — Porta della Valle)
+        const borgoVZ = -5216.66666667; // -15650.0m / 3.0
         const bx = x - borgoVX;
         const bz = z - borgoVZ;
 
-        // Fast bounding-box exit so this costs 0 CPU outside Valsesia / Piemonte
-        if (Math.abs(bx) > 950.0 || Math.abs(bz) > 950.0) {
+        // Wide continental bounding box covering Monte Rosa (NW) -> Alagna -> Varallo -> Borgosesia -> Pianura Padana (S)
+        if (bx < -1150.0 || bx > 850.0 || bz < -1050.0 || bz > 1100.0) {
             return { weight: 0.0, hill: 0.0, carve: 0.0 };
         }
 
@@ -1340,18 +1342,23 @@ export class VoxelTerrain {
         const roll2 = 0.5 + 0.5 * this.noise.noise2d(x * 0.016 + 3.8, z * 0.016 - 1.9);
         const gentleRoll = roll1 * 0.75 + roll2 * 0.25;
 
-        const regionDist = Math.sqrt(bx * bx + bz * bz);
-        const regionFade = 1.0 - Math.min(1.0, Math.max(0.0, (regionDist - 540.0) / 260.0));
+        // Broad continental Piedmont / Po Valley / Alpine landmass guarantee (ZERO sea anywhere near Valsesia!)
+        const rxNorm = (bx + 160.0) / 960.0;
+        const rzNorm = (bz + 20.0) / 1020.0;
+        const regionDist = Math.sqrt(rxNorm * rxNorm + rzNorm * rzNorm);
+        const regionFade = 1.0 - Math.min(1.0, Math.max(0.0, (regionDist - 0.72) / 0.28));
         if (regionFade <= 0.0) {
             return { weight: 0.0, hill: 0.0, carve: 0.0 };
         }
 
         const sRegion = regionFade * regionFade * (3.0 - 2.0 * regionFade);
-        let weight = 0.96 * sRegion;
-        // Verdant Valsesia floor rising gently northwestward toward Alagna & Monte Rosa
-        const alpineRise = Math.max(0.0, Math.min(1.0, (220.0 - (bx * 0.55 + bz * 0.83)) / 420.0));
-        const sAlpine = alpineRise * alpineRise * (3.0 - 2.0 * alpineRise);
-        let hill = (6.4 + gentleRoll * 2.3 + sAlpine * 2.8) * sRegion;
+        let weight = 0.97 * sRegion;
+
+        // South of Borgosesia (bz > 120): flat fertile Pianura Padana / Vercellese (Y ≈ 128..134m)
+        // North/West of Borgosesia: valley floor rises progressively from Borgosesia -> Varallo -> Alagna!
+        const alpineClimb = Math.max(0.0, Math.min(1.0, (-bz * 0.65 - bx * 0.75) / 680.0));
+        const sClimb = alpineClimb * alpineClimb * (3.0 - 2.0 * alpineClimb);
+        let hill = (5.8 + gentleRoll * 2.0 + sClimb * 5.2) * sRegion;
 
         const addMountainMassif = (mx, mz, radX, radZ, peakH) => {
             const dx = (bx - mx) / radX;
@@ -1359,63 +1366,117 @@ export class VoxelTerrain {
             const d = Math.sqrt(dx * dx + dz * dz);
             if (d >= 1.0) return;
             const dome = 0.5 + 0.5 * Math.cos(d * Math.PI);
-            const ridgeDetail = 0.88 + 0.12 * this.noise.noise2d(x * 0.012, z * 0.012);
-            weight = Math.max(weight, 0.98);
-            hill = Math.max(hill, 8.8 + peakH * dome * ridgeDetail);
+            const ridgeDetail = 0.86 + 0.14 * this.noise.noise2d(x * 0.014, z * 0.014);
+            weight = Math.max(weight, 0.99);
+            hill = Math.max(hill, 8.5 + peakH * dome * ridgeDetail);
         };
 
-        // 1. MASSICCIO DEL MONTE ROSA (Punta Dufour / Capanna Margherita Y ≈ 254m & Corno Bianco Y ≈ 225m to the NW)
-        addMountainMassif(-175.0, -180.0, 175.0, 160.0, 41.0); // Monte Rosa (Punta Dufour / Gnifetti)
-        addMountainMassif(-265.0,  -75.0, 135.0, 125.0, 29.5); // Corno Bianco & Alta Valsesia
-        addMountainMassif( -55.0, -245.0, 145.0, 130.0, 28.0); // Cima di Jazzi / Macugnaga ridge
+        // 1. MASSICCIO DEL MONTE ROSA (Closing the head of Alta Valsesia right above Alagna Valsesia!)
+        addMountainMassif(-615.0, -475.0, 220.0, 200.0, 45.0); // Punta Dufour / Punta Gnifetti (Capanna Margherita Y ≈ 265m)
+        addMountainMassif(-555.0, -250.0, 175.0, 165.0, 35.0); // Corno Bianco & Val Vogna
+        addMountainMassif(-445.0, -595.0, 190.0, 170.0, 36.5); // Cima di Jazzi / Alta Val Quarazza / Macugnaga
+        addMountainMassif(-715.0, -345.0, 175.0, 180.0, 34.0); // Passo dei Salati / Valle d'Aosta Alpine Wall
 
-        // 2. ALPI VALSESIANE & ALPE DI MERA / SACRO MONTE DI VARALLO (Flanking the valley to the N/NE and W/SW)
-        addMountainMassif( 155.0, -150.0, 145.0, 135.0, 25.5); // Monte Barone / Alpe Noveis / Cusio ridge
-        addMountainMassif(-220.0,   95.0, 140.0, 150.0, 22.0); // Alpe di Mera / Monte Camparient
+        // 2. ALTA & MEDIA VALSESIA FLANKING RIDGES (Enclosing the L-shaped valley between Alagna & Varallo!)
+        // Northern Wall (Alpi Pennine / Val Mastallone / Rimella / Carcoforo)
+        addMountainMassif(-270.0, -545.0, 170.0, 155.0, 31.0); // Val Sermenza / Carcoforo ridge
+        addMountainMassif( -95.0, -495.0, 165.0, 150.0, 28.5); // Val Mastallone / Fobello ridge
+        addMountainMassif( 135.0, -425.0, 170.0, 165.0, 26.0); // Mottarone / Cusio / Val Strona divide
+        // Southern Wall (Alpe di Mera / Monte Barone / Biellese Alps — south of Scopello-Varallo)
+        addMountainMassif(-340.0, -165.0, 160.0, 150.0, 28.5); // Alpe di Mera / Cima d'Ometto
+        addMountainMassif(-195.0,  -85.0, 145.0, 145.0, 24.5); // Monte Barone / Val Sessera / Biellese
 
-        // 3. MONTE FENERA (Iconic natural park mountain overlooking Borgosesia to the East/Southeast, Y ≈ 195m)
-        addMountainMassif( 185.0,   75.0, 130.0, 140.0, 21.5);
+        // 3. BASSA VALSESIA & BORGOSESIA FLANKS (Monte Fenera on the East, Colline di Guardabosone on the West)
+        addMountainMassif( 165.0,  -15.0, 140.0, 155.0, 23.0); // Parco Naturale del Monte Fenera (East of Borgosesia)
+        addMountainMassif( 185.0, -215.0, 145.0, 150.0, 22.0); // Monte Briasco / Valduggia / Passo della Colma
+        addMountainMassif(-175.0,   65.0, 130.0, 135.0, 18.0); // Colline di Guardabosone / Crevacuore (West of Borgosesia)
 
-        // 4. CONCA VERDE DI BORGOSESIA (Smooth riverside valley terrace at bx = 0, bz = 8.33 -> worldX = 2950, worldZ = -15275)
-        const dBorgo = Math.sqrt(bx * bx + (bz - 8.0) * (bz - 8.0));
-        if (dBorgo < 52.0) {
-            const tPlat = 1.0 - dBorgo / 52.0;
-            const sPlat = tPlat * tPlat * (3.0 - 2.0 * tPlat);
-            hill = hill * (1.0 - 0.68 * sPlat) + 8.6 * (0.68 * sPlat);
+        // 4. ICONIC VALLEY TOWNS & LANDING TERRACES (Smooth habitable valley floors along the Sesia!)
+        // 4a. Borgosesia — Porta della Valle (bx = 0, bz = 0 -> worldX = 2950, worldZ = -15650)
+        const dBorgo = Math.sqrt(bx * bx + bz * bz);
+        if (dBorgo < 62.0) {
+            const tP = 1.0 - dBorgo / 62.0;
+            const sP = tP * tP * (3.0 - 2.0 * tP);
+            hill = hill * (1.0 - 0.72 * sP) + 7.8 * (0.72 * sP);
+        }
+        // 4b. Varallo — Centro Storico (bx = -30, bz = -275 -> worldX = 2860, worldZ = -16475)
+        const dVarallo = Math.sqrt((bx + 30.0) * (bx + 30.0) + (bz + 275.0) * (bz + 275.0));
+        if (dVarallo < 68.0) {
+            const tV = 1.0 - dVarallo / 68.0;
+            const sV = tV * tV * (3.0 - 2.0 * tV);
+            hill = hill * (1.0 - 0.75 * sV) + 9.2 * (0.75 * sV);
+        }
+        // 4c. Alagna Valsesia — Alta Valle (bx = -440, bz = -390 -> worldX = 1630, worldZ = -16820)
+        const dAlagna = Math.sqrt((bx + 440.0) * (bx + 440.0) + (bz + 390.0) * (bz + 390.0));
+        if (dAlagna < 62.0) {
+            const tA = 1.0 - dAlagna / 62.0;
+            const sA = tA * tA * (3.0 - 2.0 * tA);
+            hill = hill * (1.0 - 0.72 * sA) + 12.0 * (0.72 * sA);
         }
 
-        // 5. FIUME SESIA: Crystal-clear alpine river descending from the Monte Rosa glacier (NW)
-        // curving right alongside Borgosesia (bx ≈ -32, bz ≈ 0) and flowing southward toward the Po Valley!
-        let carve = 0.0;
-        const riverFloorW = 0.72;
-        const riverFloorH = 4.45;
+        // 5. FIUME SESIA: Authentic L-Shaped Alpine River (24m–38m wide, NOT a sea channel!)
+        // Flows from Monte Rosa glacier (-495, -415) -> Alagna (-440, -390) -> Scopello (-235, -335)
+        // -> Varallo (-30, -275) -> bends South through Borgosesia (-26, 0) -> Pianura Padana (+55, +620)
+        const sesiaPts = [
+            [-495.0, -415.0], // Ghiacciaio del Monte Rosa (Sorgente del Sesia)
+            [-440.0, -390.0], // Alagna Valsesia
+            [-235.0, -335.0], // Scopello / Scopa (Media Valsesia)
+            [ -30.0, -275.0], // Varallo (gomito della valle + confluenza Mastallone)
+            [ -26.0,    0.0], // Borgosesia (Porta della Valle)
+            [  12.0,  280.0], // Romagnano Sesia / Gattinara
+            [  55.0,  620.0]  // Pianura Padana (Vercellese)
+        ];
 
-        if (bz >= -135.0 && bz <= 680.0) {
-            const zProg = (bz + 135.0) / 815.0;
-            const sesiaMeander = Math.sin(bz * 0.016 + 0.5) * 22.0 + Math.cos(bz * 0.033) * 8.0;
-            // Curves from (-115, -135) at the foot of Monte Rosa, passes at x = -34 beside Borgosesia (bz = 0), then flows SE
-            const sesiaCenterX = -34.0 + (bz * 0.22) + sesiaMeander * Math.min(1.0, Math.max(0.25, zProg * 2.0));
-            const dSpringSesia = Math.sqrt((bx + 92.0) * (bx + 92.0) + (bz + 95.0) * (bz + 95.0));
-            const dChannel = Math.abs(bx - sesiaCenterX);
-            const dRiver = Math.min(dChannel, dSpringSesia * 0.85);
+        let minSegDist = 9999.0;
+        let riverProg = 0.0; // 0 = Alagna/Monte Rosa, 1 = Pianura Padana
+        const meander = Math.sin((bx + bz) * 0.025) * 6.5;
 
-            const riverHalfWater = 12.0 + Math.max(0.0, zProg) * 5.0;
-            const bankWidth = 16.0;
-
-            if (dRiver < riverHalfWater + bankWidth) {
-                if (dRiver <= riverHalfWater) {
-                    carve = 1.0;
-                } else {
-                    const tBank = (dRiver - riverHalfWater) / bankWidth;
-                    carve = 0.5 + 0.5 * Math.cos(tBank * Math.PI);
-                }
-                const startFade = Math.min(1.0, Math.max(0.0, (bz + 135.0) / 24.0));
-                const endFade = 1.0 - Math.min(1.0, Math.max(0.0, (bz - 560.0) / 120.0));
-                carve *= startFade * endFade;
+        for (let i = 0; i < sesiaPts.length - 1; i++) {
+            const ax = sesiaPts[i][0], az = sesiaPts[i][1];
+            const cx = sesiaPts[i + 1][0], cz = sesiaPts[i + 1][1];
+            const vx = cx - ax, vz = cz - az;
+            const lenSq = vx * vx + vz * vz;
+            let t = ((bx - ax) * vx + (bz - az) * vz) / lenSq;
+            t = Math.max(0.0, Math.min(1.0, t));
+            const px = ax + vx * t;
+            const pz = az + vz * t;
+            const dist = Math.hypot(bx - px, bz - pz);
+            if (dist < minSegDist) {
+                minSegDist = dist;
+                riverProg = (i + t) / (sesiaPts.length - 1);
             }
         }
 
+        // Carve the crisp Alpine U/V-shaped valley floor along the Sesia polyline so Alagna -> Varallo -> Borgosesia is a continuous scenic gorge!
+        if (minSegDist < 85.0 && riverProg < 0.85) {
+            const vT = 1.0 - minSegDist / 85.0;
+            const vS = vT * vT * (3.0 - 2.0 * vT);
+            const valleyFloorH = 7.4 + (1.0 - riverProg) * 4.2;
+            hill = hill * (1.0 - 0.62 * vS) + valleyFloorH * (0.62 * vS);
+        }
+
+        // Carve the crisp Sesia river channel itself (half-width 4.0..6.2 voxels = 24m..37m wide, natural alpine stream!)
+        let carve = 0.0;
+        const dRiver = Math.max(0.0, minSegDist + meander * 0.35);
+        const riverHalfWater = 4.0 + riverProg * 2.4;
+        const bankWidth = 8.5;
+
+        if (dRiver < riverHalfWater + bankWidth) {
+            if (dRiver <= riverHalfWater) {
+                carve = 1.0;
+            } else {
+                const tBank = (dRiver - riverHalfWater) / bankWidth;
+                carve = 0.5 + 0.5 * Math.cos(tBank * Math.PI);
+            }
+            // Gently taper off at the very southern Po Valley end so it never breaks into the distant sea
+            const endFade = 1.0 - Math.min(1.0, Math.max(0.0, (bz - 520.0) / 110.0));
+            const startFade = Math.min(1.0, Math.max(0.0, (riverProg - 0.02) / 0.06));
+            carve *= endFade * startFade;
+        }
+
         if (carve > 0.0) {
+            const riverFloorW = 0.72;
+            const riverFloorH = 4.45;
             weight = weight * (1.0 - carve) + riverFloorW * carve;
             hill = hill * (1.0 - carve) + riverFloorH * carve;
         }
@@ -1605,44 +1666,62 @@ export class VoxelTerrain {
             return _tempBiomeInfo;
         }
 
-        // 3. BORGOSESIA — VALSESIA, FIUME SESIA & MONTE ROSA (PIEMONTE, ITALIA: X = 2950, Z = -15300)
+        // 3. VALSESIA — BORGOSESIA (45.72°N 8.28°E), VARALLO (45.81°N 8.26°E), ALAGNA (45.85°N 7.94°E) & MONTE ROSA
         const bx = worldX - 2950.0;
-        const bz = worldZ - (-15300.0);
-        if (Math.abs(bx) < 2200.0 && Math.abs(bz) < 2200.0) {
-            const dMonteRosa = Math.sqrt((bx + 525.0) * (bx + 525.0) + (bz + 540.0) * (bz + 540.0));
-            if (dMonteRosa < 620.0 && wy >= 162.0) {
-                if (wy >= 205.0) {
+        const bz = worldZ - (-15650.0);
+        if (bx > -3300.0 && bx < 2400.0 && bz > -3000.0 && bz < 3200.0) {
+            const dMonteRosa = Math.hypot(bx + 1845.0, bz + 1425.0);
+            if (dMonteRosa < 950.0 && wy >= 165.0) {
+                if (wy >= 202.0) {
                     _tempBiomeInfo.type = 'summit_glacier';
-                    _tempBiomeInfo.name = '🏔️ MASSICCIO DEL MONTE ROSA — PUNTA DUFOUR (ALPI VALSESIANE)';
+                    _tempBiomeInfo.name = '🏔️ MASSICCIO DEL MONTE ROSA — PUNTA DUFOUR / CAPANNA MARGHERITA';
                     _tempBiomeInfo.isGlacier = true;
                 } else {
                     _tempBiomeInfo.type = 'mountain';
-                    _tempBiomeInfo.name = '⛰️ PENDII DEL MONTE ROSA (ALTA VALSESIA)';
+                    _tempBiomeInfo.name = '⛰️ PARETI DEL MONTE ROSA (ALTA VALSESIA)';
                     _tempBiomeInfo.isMountain = true;
                 }
                 return _tempBiomeInfo;
             }
-            if (wy <= 122.8) {
+            if (wy <= 122.4) {
                 _tempBiomeInfo.type = 'lagoon_atoll';
-                _tempBiomeInfo.name = '🌊 FIUME SESIA — BORGOSESIA (VALSESIA, PIEMONTE)';
+                _tempBiomeInfo.name = '🌊 FIUME SESIA (VALSESIA, PIEMONTE)';
                 return _tempBiomeInfo;
             }
-            if (Math.sqrt(bx * bx + (bz - 25.0) * (bz - 25.0)) < 380.0) {
+            if (Math.hypot(bx + 1320.0, bz + 1170.0) < 340.0) {
                 _tempBiomeInfo.type = 'alpine';
-                _tempBiomeInfo.name = '🌲 BORGOSESIA — CONCA DELLA VALSESIA (PIEMONTE, ITALIA)';
+                _tempBiomeInfo.name = '🏔️ ALAGNA VALSESIA — ALTA VALLE (45.85°N 7.94°E)';
                 _tempBiomeInfo.isAlpine = true;
+                return _tempBiomeInfo;
+            }
+            if (Math.hypot(bx + 90.0, bz + 825.0) < 340.0) {
+                _tempBiomeInfo.type = 'alpine';
+                _tempBiomeInfo.name = '⛪ VARALLO & SACRO MONTE — CENTRO VALSESIA (45.81°N 8.26°E)';
+                _tempBiomeInfo.isAlpine = true;
+                return _tempBiomeInfo;
+            }
+            if (Math.hypot(bx, bz) < 360.0) {
+                _tempBiomeInfo.type = 'alpine';
+                _tempBiomeInfo.name = '🌲 BORGOSESIA — PORTA DELLA VALSESIA (45.72°N 8.28°E)';
+                _tempBiomeInfo.isAlpine = true;
+                return _tempBiomeInfo;
+            }
+            if (bz > 550.0 && wy < 148.0) {
+                _tempBiomeInfo.type = 'forest';
+                _tempBiomeInfo.name = '🌾 PIANURA PADANA & COLLINE DEL PIEMONTE (SUD DI BORGOSESIA)';
+                _tempBiomeInfo.isForest = true;
                 return _tempBiomeInfo;
             }
             if (wy >= 162.0) {
                 _tempBiomeInfo.type = 'mountain';
-                _tempBiomeInfo.name = (bx > 150.0)
+                _tempBiomeInfo.name = (bx > 180.0 && bz > -450.0)
                     ? '⛰️ PARCO NATURALE DEL MONTE FENERA (BORGOSESIA)'
                     : '⛰️ ALPI VALSESIANE & ALPE DI MERA (PIEMONTE)';
                 _tempBiomeInfo.isMountain = true;
                 return _tempBiomeInfo;
             }
             _tempBiomeInfo.type = 'forest';
-            _tempBiomeInfo.name = '🌲 VALSESIA — BORGOSESIA & VARALLO (PIEMONTE, ITALIA)';
+            _tempBiomeInfo.name = '🌲 VALSESIA — TRA BORGOSESIA, VARALLO E ALAGNA (PIEMONTE)';
             _tempBiomeInfo.isForest = true;
             return _tempBiomeInfo;
         }
@@ -1818,9 +1897,9 @@ export class VoxelTerrain {
         const tz = z - (-4600.0);
         const distTigris = Math.sqrt(tx * tx + tz * tz);
         const bx = x - 983.33333333;
-        const bz = z - (-5100.0);
+        const bz = z - (-5216.66666667);
         const distBorgo = Math.sqrt(bx * bx + bz * bz);
-        if (distAtlantis < 1680.0 || distTigris < 1350.0 || distBorgo < 950.0) {
+        if (distAtlantis < 1680.0 || distTigris < 1350.0 || distBorgo < 1200.0) {
             return {
                 weight: maxWeight * startAreaMask,
                 hill: maxHill * startAreaMask
@@ -2150,11 +2229,11 @@ export class VoxelTerrain {
         const tz = z - (-4600.0);
         const rTigris = Math.sqrt(tx * tx + tz * tz);
         const bx = x - 983.33333333;
-        const bz = z - (-5100.0);
+        const bz = z - (-5216.66666667);
         const rBorgo = Math.sqrt(bx * bx + bz * bz);
         const blendAtlantis = Math.min(1.0, Math.max(0.0, (rAtlantis - 1620.0) / 140.0));
         const blendTigris   = Math.min(1.0, Math.max(0.0, (rTigris - 1320.0) / 140.0));
-        const blendBorgo    = Math.min(1.0, Math.max(0.0, (rBorgo - 900.0) / 120.0));
+        const blendBorgo    = Math.min(1.0, Math.max(0.0, (rBorgo - 1150.0) / 140.0));
         const outerBlend = Math.min(blendAtlantis, blendTigris, blendBorgo);
 
         const cleitoBase = 4.0 + this.noise.noise2d(x * 0.0065, z * 0.0065) * 1.10 + this.noise.noise2d(x * 0.018, z * 0.018) * 0.32;
@@ -2935,11 +3014,11 @@ export class VoxelTerrain {
         const tz = vz - (-4600.0);
         const rTigris = Math.sqrt(tx * tx + tz * tz);
         const bx = vx - 983.33333333;
-        const bz = vz - (-5100.0);
+        const bz = vz - (-5216.66666667);
         const rBorgo = Math.sqrt(bx * bx + bz * bz);
         const blendAtlantis = Math.min(1.0, Math.max(0.0, (rAtlantis - 1620.0) / 140.0));
         const blendTigris   = Math.min(1.0, Math.max(0.0, (rTigris - 1320.0) / 140.0));
-        const blendBorgo    = Math.min(1.0, Math.max(0.0, (rBorgo - 900.0) / 120.0));
+        const blendBorgo    = Math.min(1.0, Math.max(0.0, (rBorgo - 1150.0) / 140.0));
         const outerBlend = Math.min(blendAtlantis, blendTigris, blendBorgo);
 
         const cleitoBase = 4.0 + this.noise.noise2d(vx * 0.0065, vz * 0.0065) * 1.10 + this.noise.noise2d(vx * 0.018, vz * 0.018) * 0.32;

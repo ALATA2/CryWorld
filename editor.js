@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { Water } from "three/addons/objects/Water.js";
 import { Sky } from "three/addons/objects/Sky.js";
-import { VoxelTerrain } from "./marching_cubes.js?v=0.216";
-import { createAtlantisCapital } from "./atlantis_capital.js?v=0.216";
-import { WorldRealismSystem } from "./world_realism.js?v=0.216";
-import { OrbitalPlanetSystem } from "./orbital_planet.js?v=0.216";
+import { VoxelTerrain } from "./marching_cubes.js?v=0.217";
+import { createAtlantisCapital } from "./atlantis_capital.js?v=0.217";
+import { WorldRealismSystem } from "./world_realism.js?v=0.217";
+import { OrbitalPlanetSystem } from "./orbital_planet.js?v=0.217";
 
 // ==========================================
 // EDITOR GAMEPLAY STATE & GLOBALS
@@ -980,8 +980,8 @@ window.teleportEditorToRegion = function(regionKey) {
             label: "👑 CLEITO — CAPITALE DI ATLANTIDE (Centro Oceano Atlantico)"
         },
         borgosesia: {
-            x: 2950.0, y: 174.0, z: -15275.0, yaw: 0.72, pitch: -0.20,
-            label: "🌲 BORGOSESIA — VALSESIA, FIUME SESIA & MONTE ROSA (Piemonte, Italia)"
+            x: 2950.0, y: 174.0, z: -15650.0, yaw: 0.22, pitch: -0.18,
+            label: "🌲 BORGOSESIA — VALSESIA, VARALLO, ALAGNA & MONTE ROSA (Piemonte, Italia)"
         }
     };
     const dest = destinations[regionKey] || destinations.tigris;
@@ -1856,7 +1856,9 @@ let compassPoiEls = [];
 const EDITOR_COMPASS_POIS = [
     { key: "tigris",     icon: "🔥", label: "Tigri/Eufrate", x: 14200.0,  z: -13775.0 },
     { key: "ararat",     icon: "🏔️", label: "M. Ararat",     x: 14755.0,  z: -14325.0 },
-    { key: "borgosesia", icon: "🌲", label: "Borgosesia",    x: 2950.0,   z: -15300.0 },
+    { key: "borgosesia", icon: "🌲", label: "Borgosesia",    x: 2950.0,   z: -15650.0 },
+    { key: "varallo",    icon: "⛪", label: "Varallo",       x: 2860.0,   z: -16475.0 },
+    { key: "alagna",     icon: "🏔️", label: "Alagna/M.Rosa", x: 1630.0,   z: -16820.0 },
     { key: "gibraltar",  icon: "🏛️", label: "Gibilterra",    x: -2100.0,  z: -12520.0 },
     { key: "atlantis",   icon: "👑", label: "Atlantide",     x: -10800.0, z: -10600.0 }
 ];

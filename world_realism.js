@@ -619,13 +619,13 @@ export class WorldRealismSystem {
         this.scene.add(this.gibraltarWildlifeGroup);
 
         // --------------------------------------------------------------------
-        // REGION D: BORGOSESIA — VALSESIA, FIUME SESIA & MONTE ROSA (2950, -15300)
+        // REGION D: VALSESIA — BORGOSESIA (2950,-15650), VARALLO (2860,-16475), ALAGNA (1630,-16820) & MONTE ROSA
         // --------------------------------------------------------------------
         // 1. Aquile Reali del Monte Rosa e della Valsesia (8 Alpine Golden Eagles)
         const borgoEagleCenters = [
-            { x: 2950.0, z: -15275.0, baseAlt: 182.0, r: 90.0 },  // Over Borgosesia & Sesia River
-            { x: 2425.0, z: -15840.0, baseAlt: 266.0, r: 155.0 }, // Circling Snowy Monte Rosa Massif (Punta Dufour)
-            { x: 3505.0, z: -15075.0, baseAlt: 205.0, r: 105.0 }  // Over Monte Fenera Natural Park
+            { x: 2950.0, z: -15650.0, baseAlt: 185.0, r: 95.0 },  // Over Borgosesia & Monte Fenera
+            { x: 2860.0, z: -16475.0, baseAlt: 195.0, r: 105.0 }, // Over Varallo & Sacro Monte
+            { x: 1120.0, z: -17075.0, baseAlt: 274.0, r: 165.0 }  // Circling Snowy Monte Rosa Massif (above Alagna)
         ];
         for (let i = 0; i < 8; i++) {
             const center = borgoEagleCenters[i % borgoEagleCenters.length];
@@ -641,14 +641,14 @@ export class WorldRealismSystem {
             this.borgosesiaWildlifeGroup.add(eagle);
         }
 
-        // 2. Stambecchi delle Alpi Valsesiane (6 Alpine Ibex on Valsesia & Monte Rosa / Monte Fenera slopes)
+        // 2. Stambecchi delle Alpi Valsesiane (6 Alpine Ibex on Valsesia, Varallo & Alagna/Monte Rosa slopes)
         const borgoIbexSpots = [
-            { x: 2985.0, z: -15295.0 },
-            { x: 2996.0, z: -15284.0 },
-            { x: 2915.0, z: -15335.0 },
-            { x: 3045.0, z: -15235.0 },
-            { x: 2810.0, z: -15460.0 },
-            { x: 3180.0, z: -15180.0 }
+            { x: 2995.0, z: -15665.0 },
+            { x: 3025.0, z: -15640.0 },
+            { x: 2890.0, z: -16420.0 },
+            { x: 2810.0, z: -16510.0 },
+            { x: 1680.0, z: -16780.0 },
+            { x: 1560.0, z: -16860.0 }
         ];
         for (let i = 0; i < borgoIbexSpots.length; i++) {
             const spot = borgoIbexSpots[i];
@@ -663,14 +663,14 @@ export class WorldRealismSystem {
             this.borgosesiaWildlifeGroup.add(ibex);
         }
 
-        // 3. Trote Marmorate e Fario del Fiume Sesia (14 Alpine River Trout swimming in the Sesia River)
+        // 3. Trote Marmorate e Fario del Fiume Sesia (14 Alpine River Trout swimming between Borgosesia & Varallo)
         for (let i = 0; i < 14; i++) {
-            const baseZ = -15360.0 + i * 24.0;
+            const baseZ = -15610.0 - i * 60.0;
             const fish = this._createFishMesh(0.54 + (i % 3) * 0.10, (i % 2 === 0) ? 0x8ea885 : 0xb89b6a);
-            fish.userData.cx = 2848.0 + ((baseZ + 15300.0) * 0.22);
+            fish.userData.cx = 2870.0;
             fish.userData.cz = baseZ;
-            fish.userData.rx = 10.0 + (i % 3) * 2.5;
-            fish.userData.rz = 15.0 + (i % 3) * 5.0;
+            fish.userData.rx = 6.0 + (i % 3) * 1.8;
+            fish.userData.rz = 12.0 + (i % 3) * 4.0;
             fish.userData.depthY = 118.45 + (i % 3) * 0.30;
             fish.userData.speed = 0.72 + (i % 4) * 0.12;
             fish.userData.phase = i * 0.83;
@@ -687,7 +687,7 @@ export class WorldRealismSystem {
         const distFire = cameraPos.distanceTo(this.campfirePos);
         const distSprings = Math.min(
             Math.hypot(cameraPos.x - 14200.0, cameraPos.z - (-13760.0)),
-            Math.hypot(cameraPos.x - 2855.0, cameraPos.z - (-15275.0)) // Fiume Sesia at Borgosesia
+            Math.hypot(cameraPos.x - 2872.0, cameraPos.z - (-15650.0)) // Fiume Sesia at Borgosesia
         );
 
         // Only initialize WebAudio when player is near the campfire/springs and sound is unmuted
@@ -986,8 +986,8 @@ export class WorldRealismSystem {
         }
 
         // 3. Animate Regional Wildlife (Only active in current geographic zone -> Zero CPU waste!)
-        const distBorgosesia = Math.hypot(cameraPos.x - 2950.0, cameraPos.z - (-15300.0));
-        const inBorgosesia = distBorgosesia < 3200.0;
+        const distBorgosesia = Math.hypot(cameraPos.x - 2550.0, cameraPos.z - (-16150.0));
+        const inBorgosesia = distBorgosesia < 3600.0;
         this.mesopotamiaWildlifeGroup.visible = inMesopotamia;
         this.borgosesiaWildlifeGroup.visible = inBorgosesia;
 
